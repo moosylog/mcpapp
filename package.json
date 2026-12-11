@@ -1,0 +1,13 @@
+{
+  "name": "crm-mcp-demo",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "latest",
+    "@modelcontextprotocol/sdk": "latest",
+    "agents": "latest",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": { "@cloudflare/workers-types": "latest", "wrangler": "latest" }
+}
