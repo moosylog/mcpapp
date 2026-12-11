@@ -6,6 +6,7 @@
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "latest",
     "@modelcontextprotocol/sdk": "latest",
+    "@modelcontextprotocol/server": "latest",
     "agents": "latest",
     "zod": "^4.0.0"
   },
