@@ -1,0 +1,55 @@
+import { Env, init } from './crm';
+import { Action, Actor, Role, SCOPE } from './policy';
+
+export interface User { id: string; name: string; title: string; role: Role; active: number; agent_enabled: number; pw: string; fails: number; locked_until: number }
+const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+export const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+
+export async function hashPassword(password: string, salt = random().slice(0, 32)) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 100000 }, key, 256);
+  return `${salt}:${hex(bits)}`;
+}
+export const getUser = (env: Env, id: string) => env.CRM_DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first<User>();
+
+// Roles and user status are read on every request, so admin changes apply immediately, even to live tokens.
+export async function loadActor(env: Env, userId: string, channel: Actor['channel'], scopes: string[] = []): Promise<Actor | null> {
+  await init(env);
+  const u = await getUser(env, userId);
+  if (!u?.active) return null;
+  const r = await env.CRM_DB.prepare('SELECT * FROM roles WHERE role=?').bind(u.role).first<{ perms: string; agent: string }>();
+  const perms: Action[] = JSON.parse(r?.perms ?? '[]');
+  // An agent ceiling can never exceed what the role itself may do.
+  const ceiling = u.agent_enabled ? (JSON.parse(r?.agent ?? '[]') as string[]).filter((s) => perms.some((p) => SCOPE[p] === s)) : [];
+  return { userId, role: u.role, channel, scopes, perms, ceiling };
+}
+
+const cookie = (req: Request) => req.headers.get('Cookie')?.match(/(?:^|;\s*)sid=([a-f0-9]+)/)?.[1];
+const setCookie = (req: Request, v: string, age: number) =>
+  `sid=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}`;
+
+export async function sessionUser(req: Request, env: Env): Promise<string | null> {
+  await init(env);
+  const sid = cookie(req);
+  return sid ? env.OAUTH_KV.get(`session:${sid}`) : null;
+}
+export async function login(req: Request, env: Env, id: string, password: string): Promise<string | null> {
+  await init(env);
+  const u = await getUser(env, id);
+  const hash = await hashPassword(password, u?.pw.split(':')[0]); // hash even for unknown users
+  if (!u || !u.active || u.locked_until > Date.now()) return null;
+  if (hash !== u.pw) {
+    const fails = u.fails + 1;
+    await env.CRM_DB.prepare('UPDATE users SET fails=?, locked_until=? WHERE id=?').bind(fails % 5, fails >= 5 ? Date.now() + 900000 : 0, id).run();
+    return null;
+  }
+  await env.CRM_DB.prepare('UPDATE users SET fails=0 WHERE id=?').bind(id).run();
+  const sid = random();
+  await env.OAUTH_KV.put(`session:${sid}`, id, { expirationTtl: 28800 });
+  return setCookie(req, sid, 28800);
+}
+export async function logout(req: Request, env: Env) {
+  const sid = cookie(req);
+  if (sid) await env.OAUTH_KV.delete(`session:${sid}`);
+  return setCookie(req, '', 0);
+}

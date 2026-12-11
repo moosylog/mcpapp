@@ -1,7 +1,8 @@
+import { getUser, hashPassword } from './auth';
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
-import { Actor, Action, ALL_ACTIONS, MCP_CEILING, ROLE_PERMS, SCOPE, USERS, decide, maskEmail } from './policy';
+import { Actor, Action, ALL_ACTIONS, ROLES, ROLE_PERMS, SCOPE, SEED_CEILING, SEED_USERS, decide, maskEmail } from './policy';
 
-export interface Env { CRM_DB: D1Database; OAUTH_KV: KVNamespace; OAUTH_PROVIDER: OAuthHelpers }
+export interface Env { CRM_DB: D1Database; OAUTH_KV: KVNamespace; OAUTH_PROVIDER: OAuthHelpers; DEMO_PASSWORD?: string }
 export type R<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 export const STAGES = ['Prospecting', 'Qualified', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'] as const;
 
@@ -17,12 +18,22 @@ const SEED = [
 ];
 
 let ready = false;
+async function initAuth(env: Env) {
+  const db = env.CRM_DB;
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT, title TEXT, role TEXT, active INTEGER DEFAULT 1, agent_enabled INTEGER DEFAULT 1, pw TEXT, fails INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS roles (role TEXT PRIMARY KEY, perms TEXT, agent TEXT)'),
+    ...ROLES.map((r) => db.prepare('INSERT OR IGNORE INTO roles VALUES (?,?,?)').bind(r, JSON.stringify(ROLE_PERMS[r]), JSON.stringify(SEED_CEILING[r]))),
+  ]);
+  if (await db.prepare('SELECT 1 FROM users LIMIT 1').first()) return;
+  for (const [id, name, title, role] of SEED_USERS)
+    await db.prepare('INSERT OR IGNORE INTO users (id,name,title,role,pw) VALUES (?,?,?,?,?)').bind(id, name, title, role, await hashPassword(env.DEMO_PASSWORD || 'demo1234')).run();
+}
 export async function init(env: Env, force = false) {
   if (ready && !force) return;
-  if (!force) {
-    try { await env.CRM_DB.prepare('SELECT 1 FROM deals LIMIT 1').first(); ready = true; return; } catch { /* first run */ }
-  }
-  await env.CRM_DB.batch(SEED.map((s) => env.CRM_DB.prepare(s)));
+  await initAuth(env);
+  const seeded = await env.CRM_DB.prepare('SELECT 1 FROM deals LIMIT 1').first().then(() => true, () => false);
+  if (force || !seeded) await env.CRM_DB.batch(SEED.map((s) => env.CRM_DB.prepare(s)));
   ready = true;
 }
 
@@ -84,8 +95,9 @@ export async function state(env: Env, a: Actor) {
   const deals = can('deals:read') ? (await q('SELECT * FROM deals ORDER BY id')).map((d) => ({ ...d, canEdit: can('deals:update', d), canDelete: can('deals:delete') })) : [];
   const contacts = can('contacts:read') ? await q(a.role === 'contractor' ? 'SELECT * FROM contacts WHERE is_public=1' : 'SELECT * FROM contacts') : [];
   const notes = can('notes:read_confidential') ? await q('SELECT * FROM notes') : null;
-  const audit = await q('SELECT * FROM audit ORDER BY id DESC LIMIT 15');
-  const perms = ALL_ACTIONS.map((x) => ({ action: x, scope: SCOPE[x], web: ROLE_PERMS[a.role].includes(x), mcp: MCP_CEILING[a.userId].includes(SCOPE[x]) }));
-  return { me: { id: a.userId, ...USERS[a.userId] }, deals, contacts, notes, audit, perms, canCreateContact: can('contacts:create') };
+  const audit = a.role === 'admin' ? await q('SELECT * FROM audit ORDER BY id DESC LIMIT 15')
+    : (await env.CRM_DB.prepare('SELECT * FROM audit WHERE user_id=? ORDER BY id DESC LIMIT 15').bind(a.userId).all()).results;
+  const perms = ALL_ACTIONS.map((x) => ({ action: x, scope: SCOPE[x], web: a.perms.includes(x), mcp: a.ceiling.includes(SCOPE[x]) }));
+  return { me: await getUser(env, a.userId).then((u) => ({ id: a.userId, name: u!.name, title: u!.title, role: a.role })), deals, contacts, notes, audit, perms, canCreateContact: can('contacts:create') };
 }
 export async function reset(env: Env) { await init(env, true); }

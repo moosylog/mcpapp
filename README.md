@@ -2,7 +2,7 @@
 
 A single Cloudflare Worker that shows the difference between **a human using an app** and **an AI agent acting on that human's behalf** through MCP, with granular scope enforcement.
 
-The web UI, REST API, OAuth 2.1 authorization server and `/mcp` endpoint all share one D1 database and one policy engine. Pick a persona, connect an MCP client, and watch the same user get different permissions depending on the channel.
+The web UI, REST API, OAuth 2.1 authorization server and `/mcp` endpoint all share one D1 database and one policy engine. Sign in, connect an MCP client, and watch the same user get different permissions depending on the channel.
 
 ## How access is decided
 
@@ -46,13 +46,19 @@ Then connect an MCP client (MCP Inspector, Claude, Cursor, Cloudflare AI Playgro
 npx @modelcontextprotocol/inspector
 ```
 
+## Sign-in
+
+Seeded users `alice` (admin), `bob`, `charlie`, `diana`, `evan` share the password in the `DEMO_PASSWORD` secret, or `demo1234` if unset. Set the secret **before the first request**: `npx wrangler secret put DEMO_PASSWORD`.
+
+The agent ceiling is now set per role (admin console), not per user. `resourceMetadata.resource` in `src/index.ts` must match your deployed `/mcp` URL.
+
 ## Demo script
 
-1. Connect as **Alice**. Ask the agent `whoami_permissions`, then try `delete_deal`. It is denied by policy.
-2. Reconnect as **Bob**. `update_deal_stage` works on deal 2 and fails on deal 4 (Charlie's).
-3. Reconnect as **Diana**. `list_deals` returns masked emails; the UI shows full ones.
-4. Try to connect as **Evan**. The consent page blocks agents.
-5. Watch the audit trail tag each action `WEB UI` or `MCP AGENT for <user>`.
+1. Connect an MCP client. Sign in as `bob`, then pick scopes on the consent screen.
+2. `update_deal_stage` works on deal 2 and fails on deal 4.
+3. Sign in to the web UI as `alice`. Untick Agent for `deals:update` under `sales_rep`; Bob's connected agent is refused on its next call.
+4. Revoke Bob's agent under Connected agents; the client has to authorize again.
+5. Try to connect as `evan`: agents are blocked.
 
 ## Layout
 
@@ -62,11 +68,13 @@ src/
   policy.ts   Roles, scopes, policy ceilings, decide()
   crm.ts      D1 operations, seed data, audit log
   mcp.ts      MCP tools, built per request from the token's props
-  oauth.ts    /authorize consent page
+  oauth.ts    Login, logout and consent pages
+  auth.ts     Passwords, sessions, live permission loading
+  admin.ts    Users, roles, agent grants
   ui.html     Single-file dashboard
 wrangler.jsonc
 ```
 
 ## Not for production
 
-This is a demo. The persona switcher is a plain cookie with no authentication, the consent form carries the OAuth request in an unsigned hidden field, and CORS and rate limiting are not configured. Do not point it at real data.
+This is a demo: no MFA, password self-service or IP rate limiting, and client registration is open. Do not point it at real data.

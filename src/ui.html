@@ -19,8 +19,8 @@ table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;col
 #toast{position:fixed;right:16px;bottom:16px;max-width:360px;padding:10px 14px;border-radius:4px}.hidden{display:none}
 .t-ok{background:#dff3e7;color:#14532d}.t-bad{background:#fbe0de;color:#7f1d1d}
 </style></head><body>
-<header><h1>Acme CRM</h1><span id="personas"></span>
-<span style="margin-left:auto"><button id="copy">Copy MCP server URL</button> <button id="reset">Reset demo data</button></span></header>
+<header><h1>Acme CRM</h1><span id="who"></span>
+<span style="margin-left:auto"><button id="copy">Copy MCP server URL</button> <button id="reset">Reset demo data</button> <form method="post" action="/logout" style="display:inline"><button>Sign out</button></form></span></header>
 <main>
 <div>
  <section class="card"><h2>Deals</h2><table><thead><tr><th>Deal</th><th>Amount</th><th>Stage</th><th>Owner</th><th></th></tr></thead><tbody id="deals"></tbody></table></section>
@@ -33,22 +33,42 @@ table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;col
 </aside>
 </main>
 <section class="card" style="margin:0 16px 16px"><h2>Audit trail</h2><table><tbody id="audit"></tbody></table></section>
+<section class="card" style="margin:0 16px 16px"><h2>Connected agents</h2><table><tbody id="grants"></tbody></table></section>
+<div id="admin" class="hidden" style="margin:0 16px">
+ <section class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Active</th><th>Agents allowed</th><th></th></tr></thead><tbody id="users"></tbody></table>
+ <p><input id="nu" placeholder="Username"> <input id="nn" placeholder="Full name"> <input id="np" type="password" placeholder="Password (8+)" autocomplete="new-password"> <select id="nr"></select> <button onclick="addUser()">Add user</button></p></section>
+ <section class="card"><h2>Role permissions and agent scopes</h2><p class="mute">Web: what a person may do. Agent: the most their agent may be granted. Changes apply at once.</p><table id="roles"></table></section>
+</div>
 <div id="toast" class="hidden"></div>
 <script>
-var USERS={alice:'Alice',bob:'Bob',charlie:'Charlie',diana:'Diana',evan:'Evan'};
 var STAGES=['Prospecting','Qualified','Proposal','Negotiation','Closed Won','Closed Lost'];
-var me=(document.cookie.match(/persona=(\w+)/)||[])[1]||'alice';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function toast(m,bad){var t=$('toast');t.textContent=m;t.className=bad?'t-bad':'t-ok';setTimeout(function(){t.className='hidden'},4000)}
 function post(path,body){return fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json()})}
 function act(path,body,msg){post(path,body).then(function(r){r.ok?toast(msg):toast('Denied: '+r.error,true);load()})}
-function pick(id){me=id;document.cookie='persona='+id+';path=/;SameSite=Lax';load()}
+var A={};
+function scopeOf(a){return 'crm:'+({'deals:update':'deals.write','notes:read_confidential':'confidential.read'}[a]||a.replace(':','.'))}
+function loadAccess(){return fetch('/api/access').then(function(r){return r.json()}).then(function(x){A=x;
+ $('grants').innerHTML=x.grants.length?x.grants.map(function(g,i){return '<tr><td>'+esc(g.client)+'</td><td>'+esc(g.userId)+'</td><td><small>'+esc(g.scopes.join(', '))+'</small></td><td><button onclick="revoke('+i+')">Revoke</button></td></tr>'}).join(''):'<tr><td class="mute">No agents connected.</td></tr>';
+ $('admin').className=x.users?'':'hidden';if(!x.users)return;
+ var names=x.roles.map(function(r){return r.role});
+ function opts(sel){return names.map(function(n){return '<option'+(n===sel?' selected':'')+'>'+n+'</option>'}).join('')}
+ function box(on,attr){return '<input type="checkbox"'+(on?' checked':'')+' '+attr+'>'}
+ $('nr').innerHTML=opts('sales_rep');
+ $('users').innerHTML=x.users.map(function(u){var i="'"+u.id+"'";return '<tr><td>'+esc(u.name)+'<br><small>'+esc(u.id)+'</small></td><td><select onchange="setUser('+i+',{role:this.value})">'+opts(u.role)+'</select></td><td>'+box(u.active,'onchange="setUser('+i+',{active:+this.checked})"')+'</td><td>'+box(u.agent_enabled,'onchange="setUser('+i+',{agent_enabled:+this.checked})"')+'</td><td><input type="password" id="pw_'+u.id+'" placeholder="New password" autocomplete="new-password"> <button onclick="setUser('+i+',{password:$(\'pw_'+u.id+'\').value})">Set</button></td></tr>'}).join('');
+ $('roles').innerHTML='<tr><th>Action</th>'+names.map(function(n){return '<th>'+n+'</th>'}).join('')+'</tr>'+x.actions.map(function(act_){var scope=scopeOf(act_);return '<tr><td>'+act_+'</td>'+x.roles.map(function(r,i){return '<td><label>'+box(r.perms.indexOf(act_)>-1,'onchange="setRole('+i+',\'perms\',\''+act_+'\',this.checked)"')+' Web</label> <label>'+box(r.agent.indexOf(scope)>-1,'onchange="setRole('+i+',\'agent\',\''+scope+'\',this.checked)"')+' Agent</label></td>'}).join('')+'</tr>'}).join('');
+})}
+function save(path,body){post(path,body).then(function(r){r.ok?toast('Saved'):toast(r.error,true);loadAccess();load()})}
+function setUser(id,change){change.id=id;save('/api/admin/user',change)}
+function addUser(){save('/api/admin/user',{create:true,id:$('nu').value,name:$('nn').value,password:$('np').value,role:$('nr').value})}
+function setRole(i,key,val,on){var r=A.roles[i];r[key]=r[key].filter(function(v){return v!==val});if(on)r[key].push(val);save('/api/admin/role',r)}
+function revoke(i){var g=A.grants[i];save('/api/grants/revoke',{userId:g.userId,grantId:g.id})}
 function addContact(){act('/api/contacts',{name:$('cn').value,email:$('ce').value,account:$('ca').value},'Contact created')}
 $('copy').onclick=function(){navigator.clipboard.writeText(location.origin+'/mcp');toast('Copied '+location.origin+'/mcp')};
 $('reset').onclick=function(){act('/api/reset',{},'Demo data reset')};
-function load(){fetch('/api/state').then(function(r){return r.json()}).then(function(s){
- $('personas').innerHTML=Object.keys(USERS).map(function(id){return '<button class="persona'+(id===s.me.id?' on':'')+'" onclick="pick(\''+id+'\')">'+USERS[id]+'</button>'}).join(' ')+' <small>'+esc(s.me.title)+' ('+esc(s.me.role)+')</small>';
+function load(){fetch('/api/state').then(function(r){if(r.status===401){location.href='/login';return new Promise(function(){})}return r.json()}).then(function(s){
+ $('who').innerHTML=esc(s.me.name)+' <small>'+esc(s.me.title)+' ('+esc(s.me.role)+')</small>';$('reset').className=s.me.role==='admin'?'':'hidden';
  $('deals').innerHTML=s.deals.length?s.deals.map(function(d){
   var stage=d.canEdit?'<select onchange="act(\'/api/deals/stage\',{id:'+d.id+',stage:this.value},\'Stage updated\')">'+STAGES.map(function(x){return '<option'+(x===d.stage?' selected':'')+'>'+x+'</option>'}).join('')+'</select>':esc(d.stage);
   var del=d.canDelete?'<button onclick="act(\'/api/deals/delete\',{id:'+d.id+'},\'Deal deleted\')">Delete</button>':'';
@@ -60,5 +80,5 @@ function load(){fetch('/api/state').then(function(r){return r.json()}).then(func
  $('audit').innerHTML=s.audit.length?s.audit.map(function(a){var web=a.channel==='web_ui';
   return '<tr><td><small>'+esc(a.ts)+'</small></td><td><span class="pill '+(web?'web':'agent')+'">'+(web?'WEB UI':'MCP AGENT for '+esc(a.user_id))+'</span></td><td>'+esc(a.detail)+'</td><td class="'+(a.allowed?'yes':'no')+'">'+(a.allowed?'ALLOWED':'DENIED')+'</td></tr>'}).join(''):'<tr><td class="mute">No activity yet.</td></tr>';
 })}
-load();setInterval(function(){if(!document.activeElement||document.activeElement.tagName!=='INPUT')load()},4000);
+load();loadAccess();setInterval(function(){if(!document.activeElement||!/INPUT|SELECT/.test(document.activeElement.tagName))load()},4000);
 </script></body></html>

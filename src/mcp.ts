@@ -1,12 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Env, R, STAGES, createContact, deleteDeal, listContacts, listDeals, readNotes, updateStage } from './crm';
-import { ALL_ACTIONS, Actor, MCP_CEILING, SCOPE, USERS, decide } from './policy';
+import { ALL_ACTIONS, Actor, SCOPE, decide } from './policy';
 
 export interface Props { userId: string; scopes: string[] }
 
-export function buildServer(env: Env, props: Props) {
-  const a: Actor = { userId: props.userId, role: USERS[props.userId].role, channel: 'mcp_agent', scopes: props.scopes };
+export function buildServer(env: Env, a: Actor) {
   const server = new McpServer({ name: 'crm-demo', version: '1.0.0' });
   const out = (r: R) =>
     r.ok
@@ -15,7 +14,7 @@ export function buildServer(env: Env, props: Props) {
 
   server.tool('whoami_permissions', 'Show the active user, role, approved scopes and what each action currently allows.', {}, async () => ({
     content: [{ type: 'text' as const, text: JSON.stringify({
-      user: props.userId, role: a.role, approvedScopes: a.scopes, policyCeiling: MCP_CEILING[props.userId],
+      user: a.userId, role: a.role, approvedScopes: a.scopes, policyCeiling: a.ceiling,
       effective: Object.fromEntries(ALL_ACTIONS.map((x) => [SCOPE[x], decide(a, x, { owner_id: a.userId }).allowed])),
       note: 'deals.write is further limited to own deals for sales reps',
     }, null, 2) }],
