@@ -3,6 +3,6 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "d1_databases": [{ "binding": "CRM_DB", "database_name": "crm-demo", "database_id": "YOUR_REAL_D1_ID" }],
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "YOUR_REAL_KV_ID" }]
+  "d1_databases": [{ "binding": "CRM_DB", "database_name": "crm-demo", "database_id": "5af0608b-2735-4b03-be18-3cccfc126f83" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "2e0790466a78445f85d9c807ff7ddd51" }]
 }
