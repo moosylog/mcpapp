@@ -48,4 +48,7 @@ export default new OAuthProvider({
   tokenEndpoint: '/token',
   clientRegistrationEndpoint: '/register',
   scopesSupported: ALL_SCOPES,
+  resourceMetadata: {
+    resource: 'https://crm-mcp-demo.moosylog.workers.dev/mcp',
+  },
 });
