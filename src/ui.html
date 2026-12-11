@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRM: human vs. agent access</title>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f5;--panel:#fff;--ink:#1b2430;--mute:#6a7686;--line:#dde3ea;--web:#2f5bea;--webbg:#e6ecfd;--agent:#b45309;--agentbg:#fdf0dc;--bad:#b3261e;--ok:#1d7a46}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Public Sans",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+h1{font-size:16px;margin:0}h2{font-size:14px;margin:0 0 10px}small,.mute{color:var(--mute)}
+button,select,input{font:inherit;border:1px solid #c9d1db;border-radius:4px;padding:5px 9px;background:#fff;color:var(--ink)}
+button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--web);outline-offset:1px}
+.persona.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+main{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px}@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:16px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;color:var(--mute)}td,th{padding:7px 6px;border-top:1px solid var(--line)}
+.web{color:var(--web);background:var(--webbg)}.agent{color:var(--agent);background:var(--agentbg)}
+.pill{display:inline-block;border-radius:3px;padding:1px 6px;font-weight:600;font-size:12px}
+.yes{color:var(--ok)}.no{color:var(--bad)}.lock{background:#f4f6f9;border:1px dashed #b9c2ce;border-radius:4px;padding:12px;color:var(--mute)}
+#toast{position:fixed;right:16px;bottom:16px;max-width:360px;padding:10px 14px;border-radius:4px}.hidden{display:none}
+.t-ok{background:#dff3e7;color:#14532d}.t-bad{background:#fbe0de;color:#7f1d1d}
+</style></head><body>
+<header><h1>Acme CRM</h1><span id="personas"></span>
+<span style="margin-left:auto"><button id="copy">Copy MCP server URL</button> <button id="reset">Reset demo data</button></span></header>
+<main>
+<div>
+ <section class="card"><h2>Deals</h2><table><thead><tr><th>Deal</th><th>Amount</th><th>Stage</th><th>Owner</th><th></th></tr></thead><tbody id="deals"></tbody></table></section>
+ <section class="card"><h2>Contacts</h2><table><tbody id="contacts"></tbody></table><div id="newc"></div></section>
+</div>
+<aside>
+ <section class="card"><h2>Who can do what</h2><table><thead><tr><th>Action</th><th><span class="pill web">Web UI</span></th><th><span class="pill agent">MCP agent</span></th></tr></thead><tbody id="perms"></tbody></table>
+ <p class="mute">Agent column is the policy ceiling. Consent can only narrow it.</p></section>
+ <section class="card"><h2>Confidential notes</h2><div id="notes"></div></section>
+</aside>
+</main>
+<section class="card" style="margin:0 16px 16px"><h2>Audit trail</h2><table><tbody id="audit"></tbody></table></section>
+<div id="toast" class="hidden"></div>
+<script>
+var USERS={alice:'Alice',bob:'Bob',charlie:'Charlie',diana:'Diana',evan:'Evan'};
+var STAGES=['Prospecting','Qualified','Proposal','Negotiation','Closed Won','Closed Lost'];
+var me=(document.cookie.match(/persona=(\w+)/)||[])[1]||'alice';
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function toast(m,bad){var t=$('toast');t.textContent=m;t.className=bad?'t-bad':'t-ok';setTimeout(function(){t.className='hidden'},4000)}
+function post(path,body){return fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json()})}
+function act(path,body,msg){post(path,body).then(function(r){r.ok?toast(msg):toast('Denied: '+r.error,true);load()})}
+function pick(id){me=id;document.cookie='persona='+id+';path=/;SameSite=Lax';load()}
+function addContact(){act('/api/contacts',{name:$('cn').value,email:$('ce').value,account:$('ca').value},'Contact created')}
+$('copy').onclick=function(){navigator.clipboard.writeText(location.origin+'/mcp');toast('Copied '+location.origin+'/mcp')};
+$('reset').onclick=function(){act('/api/reset',{},'Demo data reset')};
+function load(){fetch('/api/state').then(function(r){return r.json()}).then(function(s){
+ $('personas').innerHTML=Object.keys(USERS).map(function(id){return '<button class="persona'+(id===s.me.id?' on':'')+'" onclick="pick(\''+id+'\')">'+USERS[id]+'</button>'}).join(' ')+' <small>'+esc(s.me.title)+' ('+esc(s.me.role)+')</small>';
+ $('deals').innerHTML=s.deals.length?s.deals.map(function(d){
+  var stage=d.canEdit?'<select onchange="act(\'/api/deals/stage\',{id:'+d.id+',stage:this.value},\'Stage updated\')">'+STAGES.map(function(x){return '<option'+(x===d.stage?' selected':'')+'>'+x+'</option>'}).join('')+'</select>':esc(d.stage);
+  var del=d.canDelete?'<button onclick="act(\'/api/deals/delete\',{id:'+d.id+'},\'Deal deleted\')">Delete</button>':'';
+  return '<tr><td>'+esc(d.name)+'<br><small>'+esc(d.account)+', '+esc(d.contact_email)+'</small></td><td>$'+Number(d.amount).toLocaleString()+'</td><td>'+stage+'</td><td>'+esc(d.owner_id)+'</td><td>'+del+'</td></tr>'}).join(''):'<tr><td colspan="5" class="mute">Your role has no access to deals.</td></tr>';
+ $('contacts').innerHTML=s.contacts.length?s.contacts.map(function(c){return '<tr><td>'+esc(c.name)+'</td><td>'+esc(c.email)+'</td><td>'+esc(c.account)+'</td></tr>'}).join(''):'<tr><td class="mute">No contacts visible.</td></tr>';
+ $('newc').innerHTML=s.canCreateContact?'<p><input id="cn" placeholder="Name"> <input id="ce" placeholder="Email"> <input id="ca" placeholder="Account"> <button onclick="addContact()">Add contact</button></p>':'';
+ $('perms').innerHTML=s.perms.map(function(p){function m(v){return v?'<span class="yes">Allowed</span>':'<span class="no">Blocked</span>'}return '<tr><td>'+esc(p.action)+'<br><small>'+esc(p.scope)+'</small></td><td>'+m(p.web)+'</td><td>'+m(p.mcp)+'</td></tr>'}).join('');
+ $('notes').innerHTML=s.notes?s.notes.map(function(n){return '<p>'+esc(n.body)+'</p>'}).join(''):'<div class="lock">Locked for '+esc(s.me.title)+'.</div>';
+ $('audit').innerHTML=s.audit.length?s.audit.map(function(a){var web=a.channel==='web_ui';
+  return '<tr><td><small>'+esc(a.ts)+'</small></td><td><span class="pill '+(web?'web':'agent')+'">'+(web?'WEB UI':'MCP AGENT for '+esc(a.user_id))+'</span></td><td>'+esc(a.detail)+'</td><td class="'+(a.allowed?'yes':'no')+'">'+(a.allowed?'ALLOWED':'DENIED')+'</td></tr>'}).join(''):'<tr><td class="mute">No activity yet.</td></tr>';
+})}
+load();setInterval(function(){if(!document.activeElement||document.activeElement.tagName!=='INPUT')load()},4000);
+</script></body></html>
