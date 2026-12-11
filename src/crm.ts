@@ -100,4 +100,5 @@ export async function state(env: Env, a: Actor) {
   const perms = ALL_ACTIONS.map((x) => ({ action: x, scope: SCOPE[x], web: a.perms.includes(x), mcp: a.ceiling.includes(SCOPE[x]) }));
   return { me: await getUser(env, a.userId).then((u) => ({ id: a.userId, name: u!.name, title: u!.title, role: a.role })), deals, contacts, notes, audit, perms, canCreateContact: can('contacts:create') };
 }
-export async function reset(env: Env) { await init(env, true); }
+// Also restore role permissions and agent ceilings, otherwise an emptied ceiling survives a "reset".
+export async function reset(env: Env) { await env.CRM_DB.prepare('DELETE FROM roles').run(); await init(env, true); }

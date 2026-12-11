@@ -1,45 +1,56 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CRM: human vs. agent access</title>
-<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<title>Acme CRM</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%234f46e5%22/><path d=%22M9 21l5-6 4 3 5-8%22 stroke=%22white%22 stroke-width=%222.6%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef1f5;--panel:#fff;--ink:#1b2430;--mute:#6a7686;--line:#dde3ea;--web:#2f5bea;--webbg:#e6ecfd;--agent:#b45309;--agentbg:#fdf0dc;--bad:#b3261e;--ok:#1d7a46}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Public Sans",system-ui,sans-serif}
-header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-h1{font-size:16px;margin:0}h2{font-size:14px;margin:0 0 10px}small,.mute{color:var(--mute)}
-button,select,input{font:inherit;border:1px solid #c9d1db;border-radius:4px;padding:5px 9px;background:#fff;color:var(--ink)}
-button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--web);outline-offset:1px}
-.persona.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-main{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px}@media(max-width:900px){main{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:16px;overflow-x:auto}
-table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;color:var(--mute)}td,th{padding:7px 6px;border-top:1px solid var(--line)}
-.web{color:var(--web);background:var(--webbg)}.agent{color:var(--agent);background:var(--agentbg)}
-.pill{display:inline-block;border-radius:3px;padding:1px 6px;font-weight:600;font-size:12px}
-.yes{color:var(--ok)}.no{color:var(--bad)}.lock{background:#f4f6f9;border:1px dashed #b9c2ce;border-radius:4px;padding:12px;color:var(--mute)}
-#toast{position:fixed;right:16px;bottom:16px;max-width:360px;padding:10px 14px;border-radius:4px}.hidden{display:none}
-.t-ok{background:#dff3e7;color:#14532d}.t-bad{background:#fbe0de;color:#7f1d1d}
+:root{--bg:#f6f7fb;--panel:#fff;--ink:#141a2a;--mute:#6b7488;--line:#e6e9f1;--brand:#4f46e5;--brandbg:#eef0ff;--side:#12162b;--agent:#b45309;--agentbg:#fef3e2;--bad:#c2332b;--badbg:#fdecea;--ok:#15803d;--okbg:#e7f6ec;--r:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif;display:flex;min-height:100vh}
+aside.side{width:232px;background:var(--side);color:#c9cee3;padding:20px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:16px;padding:0 8px 18px}.logo i{width:30px;height:30px;border-radius:9px;background:var(--brand);display:grid;place-items:center;font-style:normal}
+.nav{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:9px;cursor:pointer;font-weight:500;color:#aab1cc}
+.nav:hover{background:#1c2140;color:#fff}.nav.on{background:var(--brand);color:#fff}.nav:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.side .sp{flex:1}.side a,.side .ghost{color:#aab1cc;text-decoration:none;padding:8px 12px;border-radius:9px;display:block;font:inherit;background:none;border:0;text-align:left;cursor:pointer;width:100%}.side a:hover,.side .ghost:hover{background:#1c2140;color:#fff}
+.me{display:flex;gap:10px;align-items:center;padding:12px 8px;border-top:1px solid #232a4d;margin-top:8px;color:#fff}
+.av{width:34px;height:34px;border-radius:50%;background:#2c3566;display:grid;place-items:center;font-weight:600;flex:none}.me small{color:#8d95b5;display:block;line-height:1.2}
+.content{flex:1;min-width:0;padding:28px 32px;max-width:1180px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:20px}h1{font-size:22px;margin:0;letter-spacing:-.01em}.top .sub{color:var(--mute)}.top .acts{margin-left:auto;display:flex;gap:8px}
+h2{font-size:15px;margin:0 0 12px}small,.mute{color:var(--mute)}
+button,select,input{font:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 11px;background:#fff;color:var(--ink)}
+button{cursor:pointer;font-weight:500}button:hover{border-color:#c4c9da;background:#fafbff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:18px;overflow-x:auto;box-shadow:0 1px 2px rgba(20,26,42,.04)}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td,th{padding:11px 8px;border-top:1px solid var(--line)}thead th{border-top:0}tr:hover td{background:#fafbff}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:18px}.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}.kpi b{display:block;font-size:24px;letter-spacing:-.02em;margin-top:2px}.kpi span{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px}.web{color:var(--brand);background:var(--brandbg)}.agent{color:var(--agent);background:var(--agentbg)}
+.yes{color:var(--ok)}.no{color:var(--bad)}.st-ok{background:var(--okbg);color:var(--ok)}.st-bad{background:var(--badbg);color:var(--bad)}
+.lock{background:#f3f4f9;border:1px dashed #c4c9da;border-radius:10px;padding:14px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.row input{flex:1;min-width:130px}.row button,#nu~button{background:var(--brand);color:#fff;border-color:var(--brand)}
+.view{display:none}.view.on{display:block}
+#toast{position:fixed;right:20px;bottom:20px;max-width:360px;padding:12px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(20,26,42,.18);font-weight:500}.hidden{display:none!important}
+.t-ok{background:#15803d;color:#fff}.t-bad{background:#c2332b;color:#fff}
+@media(max-width:860px){body{flex-direction:column}aside.side{width:100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap;padding:10px}.logo{padding:0 8px}.side .sp,.me{display:none}.content{padding:18px 14px}.kpis{grid-template-columns:repeat(2,1fr)}}
 </style></head><body>
-<header><h1>Acme CRM</h1><span id="who"></span>
-<span style="margin-left:auto"><a href="/client" target="_blank">Open MCP client</a> <button id="copy">Copy MCP server URL</button> <button id="reset">Reset demo data</button> <form method="post" action="/logout" style="display:inline"><button>Sign out</button></form></span></header>
-<main>
-<div>
- <section class="card"><h2>Deals</h2><table><thead><tr><th>Deal</th><th>Amount</th><th>Stage</th><th>Owner</th><th></th></tr></thead><tbody id="deals"></tbody></table></section>
- <section class="card"><h2>Contacts</h2><table><tbody id="contacts"></tbody></table><div id="newc"></div></section>
-</div>
-<aside>
- <section class="card"><h2>Who can do what</h2><table><thead><tr><th>Action</th><th><span class="pill web">Web UI</span></th><th><span class="pill agent">MCP agent</span></th></tr></thead><tbody id="perms"></tbody></table>
- <p class="mute">Agent column is the policy ceiling. Consent can only narrow it.</p></section>
- <section class="card"><h2>Confidential notes</h2><div id="notes"></div></section>
-</aside>
-</main>
-<section class="card" style="margin:0 16px 16px"><h2>Audit trail</h2><table><tbody id="audit"></tbody></table></section>
-<section class="card" style="margin:0 16px 16px"><h2>Connected agents</h2><table><tbody id="grants"></tbody></table></section>
-<div id="admin" class="hidden" style="margin:0 16px">
- <section class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Active</th><th>Agents allowed</th><th></th></tr></thead><tbody id="users"></tbody></table>
- <p><input id="nu" placeholder="Username"> <input id="nn" placeholder="Full name"> <input id="np" type="password" placeholder="Password (8+)" autocomplete="new-password"> <select id="nr"></select> <button onclick="addUser()">Add user</button></p></section>
- <section class="card"><h2>Role permissions and agent scopes</h2><p class="mute">Web: what a person may do. Agent: the most their agent may be granted. Changes apply at once.</p><table id="roles"></table></section>
-</div>
-<div id="toast" class="hidden"></div>
+<aside class="side"><div class="logo"><i>&#128200;</i>Acme CRM</div>
+<button class="nav on" data-v="pipeline">Pipeline</button><button class="nav" data-v="contacts">Contacts</button><button class="nav" data-v="access">Access</button><button class="nav" data-v="activity">Activity</button><button class="nav hidden" id="navadmin" data-v="admin">Admin</button>
+<div class="sp"></div><a href="/client" target="_blank">MCP client &#8599;</a><button class="ghost" id="copy">Copy MCP server URL</button><button class="ghost" id="reset">Reset demo data</button>
+<form method="post" action="/logout"><button class="ghost">Sign out</button></form>
+<div class="me"><div class="av" id="av"></div><div id="who"></div></div></aside>
+<div class="content">
+<div class="top"><h1 id="title">Pipeline</h1><span class="sub">Same person, different permissions on each channel.</span></div>
+<section class="view on" id="v-pipeline"><div class="kpis" id="kpis"></div>
+<div class="card"><h2>Deals</h2><table><thead><tr><th>Deal</th><th>Amount</th><th>Stage</th><th>Owner</th><th></th></tr></thead><tbody id="deals"></tbody></table></div></section>
+<section class="view" id="v-contacts"><div class="card"><h2>Contacts</h2><table><tbody id="contacts"></tbody></table><div id="newc"></div></div></section>
+<section class="view" id="v-access">
+<div class="card"><h2>Who can do what</h2><table><thead><tr><th>Action</th><th><span class="pill web">Web UI</span></th><th><span class="pill agent">MCP agent</span></th></tr></thead><tbody id="perms"></tbody></table><p class="mute">Agent column is the policy ceiling. Consent can only narrow it.</p></div>
+<div class="card"><h2>Confidential notes</h2><div id="notes"></div></div>
+<div class="card"><h2>Connected agents</h2><table><tbody id="grants"></tbody></table></div></section>
+<section class="view" id="v-activity"><div class="card"><h2>Audit trail</h2><table><tbody id="audit"></tbody></table></div></section>
+<section class="view" id="v-admin"><div id="admin" class="hidden">
+<div class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Active</th><th>Agents allowed</th><th></th></tr></thead><tbody id="users"></tbody></table>
+<div class="row"><input id="nu" placeholder="Username"><input id="nn" placeholder="Full name"><input id="np" type="password" placeholder="Password (8+)" autocomplete="new-password"><select id="nr"></select><button onclick="addUser()">Add user</button></div></div>
+<div class="card"><h2>Role permissions and agent scopes</h2><p class="mute">Web: what a person may do. Agent: the most their agent may be granted. Changes apply at once.</p><table id="roles"></table></div></div></section>
+</div><div id="toast" class="hidden"></div>
 <script>
 var STAGES=['Prospecting','Qualified','Proposal','Negotiation','Closed Won','Closed Lost'];
 function $(id){return document.getElementById(id)}
@@ -47,11 +58,14 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function toast(m,bad){var t=$('toast');t.textContent=m;t.className=bad?'t-bad':'t-ok';setTimeout(function(){t.className='hidden'},4000)}
 function post(path,body){return fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json()})}
 function act(path,body,msg){post(path,body).then(function(r){r.ok?toast(msg):toast('Denied: '+r.error,true);load()})}
-var A={};
+var A={};var TITLES={pipeline:'Pipeline',contacts:'Contacts',access:'Access',activity:'Activity',admin:'Admin'};
+function show(v){if(!$('v-'+v))v='pipeline';document.querySelectorAll('.view').forEach(function(e){e.classList.toggle('on',e.id==='v-'+v)});document.querySelectorAll('.nav').forEach(function(e){e.classList.toggle('on',e.dataset.v===v)});$('title').textContent=TITLES[v];if(location.hash!=='#'+v)history.replaceState(null,'','#'+v)}
+document.querySelectorAll('.nav').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});show(location.hash.slice(1));
+function stagePill(x){var c=x==='Closed Won'?'st-ok':x==='Closed Lost'?'st-bad':'web';return '<span class="pill '+c+'">'+esc(x)+'</span>'}
 function scopeOf(a){return 'crm:'+({'deals:update':'deals.write','notes:read_confidential':'confidential.read'}[a]||a.replace(':','.'))}
 function loadAccess(){return fetch('/api/access').then(function(r){return r.json()}).then(function(x){A=x;
  $('grants').innerHTML=x.grants.length?x.grants.map(function(g,i){return '<tr><td>'+esc(g.client)+'</td><td>'+esc(g.userId)+'</td><td><small>'+esc(g.scopes.join(', '))+'</small></td><td><button onclick="revoke('+i+')">Revoke</button></td></tr>'}).join(''):'<tr><td class="mute">No agents connected.</td></tr>';
- $('admin').className=x.users?'':'hidden';if(!x.users)return;
+ $('admin').className=x.users?'':'hidden';$('navadmin').className=x.users?'nav':'nav hidden';if(!x.users&&location.hash==='#admin')show('pipeline');if(!x.users)return;
  var names=x.roles.map(function(r){return r.role});
  function opts(sel){return names.map(function(n){return '<option'+(n===sel?' selected':'')+'>'+n+'</option>'}).join('')}
  function box(on,attr){return '<input type="checkbox"'+(on?' checked':'')+' '+attr+'>'}
@@ -68,17 +82,17 @@ function addContact(){act('/api/contacts',{name:$('cn').value,email:$('ce').valu
 $('copy').onclick=function(){navigator.clipboard.writeText(location.origin+'/mcp');toast('Copied '+location.origin+'/mcp')};
 $('reset').onclick=function(){act('/api/reset',{},'Demo data reset')};
 function load(){fetch('/api/state').then(function(r){if(r.status===401){location.href='/login';return new Promise(function(){})}return r.json()}).then(function(s){
- $('who').innerHTML=esc(s.me.name)+' <small>'+esc(s.me.title)+' ('+esc(s.me.role)+')</small>';$('reset').className=s.me.role==='admin'?'':'hidden';
+ $('who').innerHTML=esc(s.me.name)+'<small>'+esc(s.me.title)+' &middot; '+esc(s.me.role)+'</small>';$('av').textContent=s.me.name.charAt(0).toUpperCase();var open=s.deals.filter(function(d){return d.stage.indexOf('Closed')<0}),sum=function(a){return a.reduce(function(t,d){return t+Number(d.amount)},0)},denied=s.audit.filter(function(a){return !a.allowed}).length;$('kpis').innerHTML=[['Open pipeline','$'+sum(open).toLocaleString()],['Open deals',open.length],['Contacts',s.contacts.length],['Recent denials',denied]].map(function(k){return '<div class="kpi"><span>'+k[0]+'</span><b>'+k[1]+'</b></div>'}).join('');$('reset').className=s.me.role==='admin'?'ghost':'ghost hidden';
  $('deals').innerHTML=s.deals.length?s.deals.map(function(d){
-  var stage=d.canEdit?'<select onchange="act(\'/api/deals/stage\',{id:'+d.id+',stage:this.value},\'Stage updated\')">'+STAGES.map(function(x){return '<option'+(x===d.stage?' selected':'')+'>'+x+'</option>'}).join('')+'</select>':esc(d.stage);
+  var stage=d.canEdit?'<select onchange="act(\'/api/deals/stage\',{id:'+d.id+',stage:this.value},\'Stage updated\')">'+STAGES.map(function(x){return '<option'+(x===d.stage?' selected':'')+'>'+x+'</option>'}).join('')+'</select>':stagePill(d.stage);
   var del=d.canDelete?'<button onclick="act(\'/api/deals/delete\',{id:'+d.id+'},\'Deal deleted\')">Delete</button>':'';
   return '<tr><td>'+esc(d.name)+'<br><small>'+esc(d.account)+', '+esc(d.contact_email)+'</small></td><td>$'+Number(d.amount).toLocaleString()+'</td><td>'+stage+'</td><td>'+esc(d.owner_id)+'</td><td>'+del+'</td></tr>'}).join(''):'<tr><td colspan="5" class="mute">Your role has no access to deals.</td></tr>';
  $('contacts').innerHTML=s.contacts.length?s.contacts.map(function(c){return '<tr><td>'+esc(c.name)+'</td><td>'+esc(c.email)+'</td><td>'+esc(c.account)+'</td></tr>'}).join(''):'<tr><td class="mute">No contacts visible.</td></tr>';
- $('newc').innerHTML=s.canCreateContact?'<p><input id="cn" placeholder="Name"> <input id="ce" placeholder="Email"> <input id="ca" placeholder="Account"> <button onclick="addContact()">Add contact</button></p>':'';
+ $('newc').innerHTML=s.canCreateContact?'<div class="row"><input id="cn" placeholder="Name"><input id="ce" placeholder="Email"><input id="ca" placeholder="Account"><button onclick="addContact()">Add contact</button></div>':'';
  $('perms').innerHTML=s.perms.map(function(p){function m(v){return v?'<span class="yes">Allowed</span>':'<span class="no">Blocked</span>'}return '<tr><td>'+esc(p.action)+'<br><small>'+esc(p.scope)+'</small></td><td>'+m(p.web)+'</td><td>'+m(p.mcp)+'</td></tr>'}).join('');
  $('notes').innerHTML=s.notes?s.notes.map(function(n){return '<p>'+esc(n.body)+'</p>'}).join(''):'<div class="lock">Locked for '+esc(s.me.title)+'.</div>';
  $('audit').innerHTML=s.audit.length?s.audit.map(function(a){var web=a.channel==='web_ui';
-  return '<tr><td><small>'+esc(a.ts)+'</small></td><td><span class="pill '+(web?'web':'agent')+'">'+(web?'WEB UI':'MCP AGENT for '+esc(a.user_id))+'</span></td><td>'+esc(a.detail)+'</td><td class="'+(a.allowed?'yes':'no')+'">'+(a.allowed?'ALLOWED':'DENIED')+'</td></tr>'}).join(''):'<tr><td class="mute">No activity yet.</td></tr>';
+  return '<tr><td><small>'+esc(a.ts)+'</small></td><td><span class="pill '+(web?'web':'agent')+'">'+(web?'WEB UI':'MCP AGENT for '+esc(a.user_id))+'</span></td><td>'+esc(a.detail)+'</td><td class="'+(a.allowed?'yes':'no')+'">'+(a.allowed?'<span class="pill st-ok">Allowed</span>':'<span class="pill st-bad">Denied</span>')+'</td></tr>'}).join(''):'<tr><td class="mute">No activity yet.</td></tr>';
 })}
 load();loadAccess();setInterval(function(){if(!document.activeElement||!/INPUT|SELECT/.test(document.activeElement.tagName))load()},4000);
 </script></body></html>

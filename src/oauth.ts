@@ -18,6 +18,8 @@ const loginPage = (next: string, error = '') => page(`<h1>Sign in to Acme CRM</h
 <button class="go">Sign in</button></form>`, error ? 401 : 200);
 
 const redirect = (to: string, cookie?: string) => new Response(null, { status: 302, headers: { location: to, ...(cookie ? { 'set-cookie': cookie } : {}) } });
+// Clients may ask for scopes we don't define ("mcp", "openid", "offline_access"). Ignore those, and fall back to every CRM scope.
+const wanted = (r: { scope?: string[] }) => { const k = (r.scope ?? []).filter((x) => ALL_SCOPES.includes(x)); return k.length ? k : ALL_SCOPES; };
 const safeNext = (n: string) => (n.startsWith('/authorize?') ? n : '/');
 
 export async function handleAuth(req: Request, env: Env): Promise<Response> {
@@ -54,7 +56,7 @@ export async function handleAuth(req: Request, env: Env): Promise<Response> {
       if (request.state) to.searchParams.set('state', request.state);
       return redirect(to.toString());
     }
-    const requested: string[] = request.scope?.length ? request.scope : ALL_SCOPES;
+    const requested = wanted(request);
     const granted = f.getAll('scopes').map(String).filter((s) => requested.includes(s) && actor.ceiling.includes(s));
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request, userId: actor.userId, metadata: { client }, scope: granted, props: { userId: actor.userId, scopes: granted },
@@ -73,7 +75,7 @@ export async function handleAuth(req: Request, env: Env): Promise<Response> {
   const consent = random();
   await env.OAUTH_KV.put(`consent:${consent}`, JSON.stringify({ request, client, userId: actor.userId }), { expirationTtl: 600 });
   const user = (await getUser(env, actor.userId))!;
-  const rows = (request.scope?.length ? request.scope : ALL_SCOPES).filter((s) => ALL_SCOPES.includes(s)).map((s) => {
+  const rows = wanted(request).map((s) => {
     const ok = actor.ceiling.includes(s);
     return `<label class="${ok ? '' : 'off'}"><input type="checkbox" name="scopes" value="${esc(s)}" ${ok ? 'checked' : 'disabled'}> ${esc(SCOPE_LABEL[s])}<br><small>${esc(s)}${ok ? '' : ', blocked by administrator policy'}</small></label>`;
   }).join('');
