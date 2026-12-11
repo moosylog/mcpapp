@@ -52,6 +52,10 @@ Seeded users `alice` (admin), `bob`, `charlie`, `diana`, `evan` share the passwo
 
 The agent ceiling is now set per role (admin console), not per user. `resourceMetadata.resource` in `src/index.ts` must match your deployed `/mcp` URL.
 
+## Built-in MCP client
+
+Open `/client` and click **Sign in**. You log in, approve scopes, and are returned to the client, connected.
+
 ## Demo script
 
 1. Connect an MCP client. Sign in as `bob`, then pick scopes on the consent screen.

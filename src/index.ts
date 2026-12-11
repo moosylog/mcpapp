@@ -1,6 +1,7 @@
 import OAuthProvider from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from 'agents/mcp';
 import UI from './ui.html';
+import CLIENT from './client.html';
 import { Env, createContact, deleteDeal, reset, state, updateStage } from './crm';
 import { buildServer, Props } from './mcp';
 import { handleAuth } from './oauth';
@@ -36,6 +37,8 @@ const defaultHandler = {
     const { pathname } = new URL(request.url);
     if (['/authorize', '/login', '/logout'].includes(pathname)) return handleAuth(request, env);
     if (pathname.startsWith('/api/')) return api(request, env, pathname);
+    // Public page: it holds no data and gets access only through OAuth.
+    if (pathname === '/client') return new Response(CLIENT, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (!(await sessionUser(request, env))) return Response.redirect(new URL('/login', request.url).toString(), 302);
     return new Response(UI, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   },
