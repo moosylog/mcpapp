@@ -4,9 +4,24 @@ import {
   CONTACT_STATUSES, Env, R, STAGES, addNote, createContact, createDeal, createTask, deleteContact, deleteDeal, deleteNote, deleteTask, getContact, getDeal,
   importContacts, listContacts, listDeals, listNotes, listTasks, readNotes, searchAll, summary, updateContact, updateDeal, updateStage, updateTask,
 } from './crm';
-import { ALL_ACTIONS, Actor, SCOPE, decide } from './policy';
+import { ALL_ACTIONS, Action, Actor, SCOPE, decide } from './policy';
 
 export interface Props { userId: string; scopes: string[] }
+export interface SystemProps { kind: 'system'; agentId: string; scopes: string[]; credentialId: string; tokenId: string }
+
+// A system agent only sees tools it can use: any one of the listed actions is enough. whoami_permissions is always listed.
+const READS: Action[] = ['contacts:read', 'deals:read', 'tasks:read'];
+const NEEDS: Record<string, Action[]> = {
+  crm_summary: READS, search_crm: READS,
+  list_contacts: ['contacts:read'], get_contact: ['contacts:read'], create_contact: ['contacts:create'], bulk_create_contacts: ['contacts:create'], update_contact: ['contacts:update'], delete_contact: ['contacts:delete'],
+  list_deals: ['deals:read'], get_deal: ['deals:read'], create_deal: ['deals:create'], update_deal: ['deals:update'], update_deal_stage: ['deals:update'], delete_deal: ['deals:delete'],
+  list_tasks: ['tasks:read'], create_task: ['tasks:create'], update_task: ['tasks:update'], complete_task: ['tasks:update'], delete_task: ['tasks:delete'],
+  list_notes: ['notes:read'], add_note: ['notes:create'], delete_note: ['notes:delete'], read_confidential_notes: ['notes:read_confidential'],
+};
+const SYSTEM_INSTRUCTIONS = `A sales CRM with contacts, deals, tasks and notes. You are a system agent with your own identity: no person is behind this session.
+- You only have the tools and records an administrator granted. Call whoami_permissions to see them. If a call is denied, report it; do not work around it.
+- Find a record's id with a list_* or search tool before you change it. Never guess ids.
+- Updates are partial: send only the fields that change. Dates use YYYY-MM-DD. Amounts are whole dollars.`;
 
 // Every error this server sends back starts with this, so it is recognisable behind gateways and proxies.
 export const MCP_ERR = 'CRM MCP App: ';
@@ -42,7 +57,7 @@ const taskFields = {
 const patch = <T extends { id: number }>(x: T) => { const { id: _id, ...rest } = x; return rest; };
 
 export function buildServer(env: Env, a: Actor) {
-  const server = new McpServer({ name: 'crm-demo', version: '2.0.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'crm-demo', version: '2.0.0' }, { instructions: a.agent ? SYSTEM_INSTRUCTIONS : INSTRUCTIONS });
   const out = (r: R) =>
     r.ok
       ? { content: [{ type: 'text' as const, text: JSON.stringify(r.data, null, 2) }] }
@@ -54,16 +69,19 @@ export function buildServer(env: Env, a: Actor) {
   const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
   const EDIT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   const DELETE = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
-  const tool = <S extends z.ZodRawShape>(name: string, title: string, description: string, annotations: any, inputSchema: S, fn: (args: z.infer<z.ZodObject<S>>) => Promise<R>) =>
+  const tool = <S extends z.ZodRawShape>(name: string, title: string, description: string, annotations: any, inputSchema: S, fn: (args: z.infer<z.ZodObject<S>>) => Promise<R>) => {
+    if (a.agent && NEEDS[name] && !NEEDS[name].some((x) => decide(a, x).allowed)) return;
     server.registerTool(name, { title, description, inputSchema, annotations: { title, ...annotations } }, (async (args: any) => {
       try { return out(await fn(args)); } // an unexpected exception also comes back as a prefixed error
       catch (e) { console.error(`${MCP_ERR}tool ${name} failed`, e); return fail(`Error: internal error in ${name}: ${e instanceof Error ? e.message : String(e)}`); }
     }) as any);
+  };
 
   tool('whoami_permissions', 'Show my permissions', 'Show the active user, role, approved scopes and what each action currently allows. Call this first if unsure what you may do.', RO, {}, async () => ok({
+    principalType: a.agent ? 'system' : 'delegated', ...(a.agent ? { agentId: a.agent.id, owner: a.agent.owner, dataScope: a.agent.dataScope } : {}),
     user: a.userId, role: a.role, approvedScopes: a.scopes, policyCeiling: a.ceiling,
     effective: Object.fromEntries(ALL_ACTIONS.map((x) => [SCOPE[x], decide(a, x, { owner_id: a.userId }).allowed])),
-    note: 'Edits and deletes are further limited to records you own, unless your role is admin.',
+    note: a.agent ? 'Records are limited by the data scope.' : 'Edits and deletes are further limited to records you own, unless your role is admin.',
   }));
   tool('crm_summary', 'CRM summary', 'Pipeline totals by stage (open, weighted forecast, won, lost), open and overdue tasks, and the contact count. Parts you cannot read are left out. Needs any of deals/tasks/contacts read.', RO, {}, () => summary(env, a));
   tool('search_crm', 'Search the CRM', 'Search contacts, deals and tasks by text in one call. Use it to find ids. Only searches what this session may read (needs crm:contacts.read, crm:deals.read or crm:tasks.read).', RO,
@@ -116,7 +134,8 @@ export function buildServer(env: Env, a: Actor) {
   tool('delete_note', 'Delete a note', 'Permanently delete a note (needs crm:notes.delete; non-admins may only delete notes they wrote).', DELETE, { id: id('note') }, ({ id }) => deleteNote(env, a, id));
   tool('read_confidential_notes', 'Read confidential notes', 'Read confidential M&A and pricing notes (needs crm:confidential.read; blocked for agents by default policy).', RO, {}, () => readNotes(env, a));
 
-  // Prompts: ready-made starting points that tell the model which tools to use.
+  // Prompts: ready-made starting points that tell the model which tools to use. They assume a person, so system agents get none.
+  if (a.agent) return server;
   const prompt = (name: string, title: string, description: string, text: string | ((args: any) => string), argsSchema?: z.ZodRawShape) =>
     server.registerPrompt(name, { title, description, ...(argsSchema ? { argsSchema } : {}) } as any, ((args: any) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: typeof text === 'function' ? text(args) : text } }] })) as any);
   prompt('pipeline_review', 'Pipeline review', 'Review the open pipeline and flag risks.',

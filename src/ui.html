@@ -74,7 +74,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);margin:0;f
 .panel>header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}.panel>header h2{flex:1}
 .panel .pad{padding:16px 18px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;align-items:start}
-.stack{display:grid;gap:18px}
+.stack{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .ledger{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:18px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .ledger>div{padding:16px 20px}.ledger>div+div{border-left:1px solid var(--line)}
 .ledger b{display:block;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em}.ledger span{color:var(--mute)}
@@ -98,6 +98,12 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--sunk)}
 .mk{display:inline-block;width:9px;height:9px;flex:none;vertical-align:middle}
 .mk.h{border-radius:50%;background:var(--brand)}
 .mk.a{background:var(--agent-mark);transform:rotate(45deg) scale(.9)}
+.mk.s{background:var(--agent-mark);border-radius:2px}
+fieldset.f{border:0;padding:0;margin:0;min-width:0}fieldset.f legend{font-weight:500;padding:0;margin-bottom:4px}
+.cg{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;padding:4px 0}.cg>b{flex:0 0 100%;font-weight:600;font-size:13px;color:var(--mute)}
+.chk{display:inline-flex;gap:6px;align-items:center;font-weight:400!important;margin:0!important}.chk.off{color:var(--faint)}
+.once{background:var(--warn-soft);border:1px solid #f3d79b;border-radius:6px;padding:8px 12px}
+.sa td{vertical-align:top}.sa small{display:block;color:var(--mute)}.sa .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 
 /* kanban */
 .board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(186px,1fr);gap:12px;overflow-x:auto;padding-bottom:12px;scroll-snap-type:x proximity}
@@ -207,6 +213,7 @@ const ICONS = {
 const ico = (n) => raw(`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`);
 const human = raw('<span class="mk h" aria-hidden="true"></span>');
 const agent = raw('<span class="mk a" aria-hidden="true"></span>');
+const system = raw('<span class="mk s" aria-hidden="true"></span>');
 
 const STAGES_COLOR = { Prospecting: '#8792a5', Qualified: '#3e86c8', Proposal: '#7b61d1', Negotiation: '#d9890b', 'Closed Won': '#17794a', 'Closed Lost': '#b3302a' };
 const localToday = () => new Date().toLocaleDateString('en-CA');
@@ -230,10 +237,11 @@ const fullTime = (ts) => parseTs(ts).toLocaleString();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /* ---------- state ---------- */
-let S = null, ACC = null, lastSig = '', view = 'home', rec = null, roleTab = 'sales_rep';
-const F = { contacts: { q: '', status: '', owner: '', sort: 'name', dir: 1 }, pipeline: { q: '', owner: '', mode: 'board' }, tasks: { q: '', owner: 'me', showDone: false }, activity: { kind: 'all' } };
+let S = null, ACC = null, SYS = [], lastSig = '', view = 'home', rec = null, roleTab = 'sales_rep';
+const F = { contacts: { q: '', status: '', owner: '', sort: 'name', dir: 1 }, pipeline: { q: '', owner: '', mode: 'board' }, tasks: { q: '', owner: 'me', showDone: false }, activity: { kind: 'all', agent: '' } };
 const perm = (a) => !!S.perms.find((p) => p.action === a)?.web;
-const team = (id) => S.team.find((t) => t.id === id)?.name || id || 'Unknown';
+const team = (id) => S.team.find((t) => t.id === id)?.name || (String(id || '').startsWith('agent:') ? id.slice(6) : id) || 'Unknown'; // 'agent:x' is system agent x
+const byLine = (r) => (r.via === 'mcp_system' ? 'system agent ' + team(r.updated_by) : team(r.updated_by) + (r.via === 'mcp_agent' ? "'s agent" : ''));
 const deal = (id) => S.deals.find((d) => d.id === id), contact = (id) => S.contacts.find((c) => c.id === id);
 
 async function api(path, body) {
@@ -241,12 +249,14 @@ async function api(path, body) {
   if (res.status === 401) { location.href = '/login'; return new Promise(() => {}); }
   return res.json().catch(() => ({ ok: false, error: 'The server sent an unexpected response. Try again.' }));
 }
+const sysFeed = () => view === 'activity' && F.activity.kind === 'system';
+const sysAuditUrl = () => '/api/audit?channel=mcp_system&limit=200' + (F.activity.agent ? '&agent=' + encodeURIComponent(F.activity.agent) : '');
 async function refresh({ access = false, force = false } = {}) {
-  const jobs = [api('/api/state')];
-  if (access || view === 'agents' || view === 'admin') jobs.push(api('/api/access'));
-  const [s, acc] = await Promise.all(jobs);
+  const feed = sysFeed();
+  const [s, acc, au] = await Promise.all([api('/api/state'), access || feed || ['agents', 'admin', 'system'].includes(view) ? api('/api/access') : null, feed ? api(sysAuditUrl()) : null]);
   if (acc) ACC = acc;
-  const sig = JSON.stringify(s) + (acc ? JSON.stringify(acc) : '');
+  if (au && au.ok) SYS = au.data;
+  const sig = JSON.stringify(s) + (acc ? JSON.stringify(acc) : '') + (au ? JSON.stringify(au) : '');
   if (!force && sig === lastSig && S) return;
   const first = !S; lastSig = sig; S = s; first ? route() : render();
 }
@@ -267,6 +277,10 @@ async function mutate(path, body, okMsg, { access = false } = {}) {
 function field(f) {
   const id = 'f_' + f.name, v = f.value ?? '';
   const hint = f.hint ? h`<div class="hint">${f.hint}</div>` : '';
+  if (f.type === 'checks') {
+    const box = ([k, l]) => h`<label class="chk"><input type="checkbox" name="${f.name}" value="${k}" ${(f.value || []).includes(k) ? raw('checked') : ''}> ${l}</label>`;
+    return h`<fieldset class="f"><legend>${f.label}</legend>${(f.groups || [{ options: f.options }]).map((g) => h`<div class="cg">${g.label ? h`<b>${g.label}</b>` : ''}${g.options.map(box)}</div>`)}${hint}</fieldset>`;
+  }
   if (f.type === 'checkbox') return h`<div class="f check"><input type="checkbox" id="${id}" name="${f.name}" ${f.value ? raw('checked') : ''}><label for="${id}">${f.label}</label></div>${hint}`;
   let input;
   if (f.type === 'select') input = h`<select id="${id}" name="${f.name}">${f.options.map(([k, l]) => h`<option value="${k}" ${String(k) === String(v) ? raw('selected') : ''}>${l}</option>`)}</select>`;
@@ -292,6 +306,7 @@ function openForm(cfg) {
     e.preventDefault();
     const data = {};
     for (const f of cfg.fields) {
+      if (f.type === 'checks') { data[f.name] = $$(`input[name="${f.name}"]:checked`, form).map((x) => x.value); continue; }
       const el = form.elements[f.name]; if (!el) continue;
       data[f.name] = f.type === 'checkbox' ? el.checked : f.type === 'file' ? el.files[0] : el.value;
       if (f.required && !String(data[f.name] ?? '').trim()) { err.textContent = `${f.label} is required.`; err.hidden = false; el.focus(); return; }
@@ -318,7 +333,7 @@ function confirmBox({ title, body, confirm = 'Delete', danger = true }) {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [['home', 'Today', () => true], ['pipeline', 'Pipeline', () => perm('deals:read')], ['contacts', 'Contacts', () => perm('contacts:read')], ['tasks', 'Tasks', () => perm('tasks:read')], ['activity', 'Activity', () => true], ['agents', 'Agents', () => true], ['admin', 'Admin', () => S.me.role === 'admin']];
+const NAV = [['home', 'Today', () => true], ['pipeline', 'Pipeline', () => perm('deals:read')], ['contacts', 'Contacts', () => perm('contacts:read')], ['tasks', 'Tasks', () => perm('tasks:read')], ['activity', 'Activity', () => true], ['agents', 'Agents', () => true], ['system', 'System agents', () => S.me.role === 'admin'], ['admin', 'Admin', () => S.me.role === 'admin']];
 const allowedViews = () => NAV.filter((n) => n[2]()).map((n) => n[0]);
 function route() {
   if (!S) return;
@@ -330,7 +345,7 @@ function route() {
   if (changed) { $('#bar').dataset.v = view; window.scrollTo(0, 0); }
   const type = view === 'pipeline' ? 'deals' : view === 'contacts' ? 'contacts' : null;
   rec = type && Number(id) ? { type, id: Number(id) } : null;
-  if (view === 'agents' || view === 'admin') refresh({ access: true, force: true });
+  if (view === 'agents' || view === 'admin' || view === 'system' || sysFeed()) refresh({ access: true, force: true });
   render(changed);
 }
 const go = (hash) => { if (location.hash === '#' + hash) route(); else location.hash = hash; };
@@ -364,7 +379,8 @@ $('#drawer').addEventListener('click', (e) => { if (e.target === e.currentTarget
 const dash = h`<span class="faint">None</span>`;
 const stagePill = (st) => h`<span class="pill"><i style="background:${STAGES_COLOR[st] || '#8792a5'}"></i>${st}</span>`;
 const statusPill = (st) => h`<span class="pill ${st === 'Customer' ? 'ok' : ''}">${st || 'Lead'}</span>`;
-const viaMark = (r) => (r.via === 'mcp_agent' ? h`<span class="mk a" role="img" aria-label="Last changed by an agent" title="Last changed by ${team(r.updated_by)}'s agent"></span>` : '');
+const viaMark = (r) => (r.via === 'mcp_agent' ? h`<span class="mk a" role="img" aria-label="Last changed by an agent" title="Last changed by ${team(r.updated_by)}'s agent"></span>`
+  : r.via === 'mcp_system' ? h`<span class="mk s" role="img" aria-label="Last changed by a system agent" title="Last changed by ${byLine(r)}"></span>` : '');
 const empty = (title, text) => h`<div class="empty"><b>${title}</b>${text}</div>`;
 const ownerOpts = (withAll) => [...(withAll ? [['', 'Everyone']] : []), ...(withAll ? [['me', 'Mine']] : []), ...S.team.map((t) => [t.id, t.name])];
 const sel = (id, ch, opts, v, label, attrs = '') => h`<select id="${id}" data-ch="${ch}" ${raw(attrs)} aria-label="${label}">${opts.map(([k, l]) => h`<option value="${k}" ${k === v ? raw('selected') : ''}>${l}</option>`)}</select>`;
@@ -382,7 +398,7 @@ function taskRow(t, { links = true, who = false } = {}) {
     ${viaMark(t)}${t.canEdit ? h`<button class="btn ghost iconbtn" data-act="edit-task" data-id="${t.id}" aria-label="Edit task">${ico('edit')}</button>` : ''}</div>`;
 }
 function noteItem(n) {
-  return h`<div class="note ${n.confidential ? 'conf' : ''}"><div class="m"><b>${team(n.author_id)}</b><span title="${n.created_at ? fullTime(n.created_at) : ''}">${ago(n.created_at)}</span>${n.via === 'mcp_agent' ? h`<span class="pill agent">${agent} via agent</span>` : ''}${n.confidential ? h`<span class="pill warn">Confidential</span>` : ''}<span class="sp"></span>
+  return h`<div class="note ${n.confidential ? 'conf' : ''}"><div class="m"><b>${team(n.author_id)}</b><span title="${n.created_at ? fullTime(n.created_at) : ''}">${ago(n.created_at)}</span>${n.via === 'mcp_agent' ? h`<span class="pill agent">${agent} via agent</span>` : n.via === 'mcp_system' ? h`<span class="pill agent">${system} via system agent</span>` : ''}${n.confidential ? h`<span class="pill warn">Confidential</span>` : ''}<span class="sp"></span>
     ${n.canDelete ? h`<button class="btn ghost iconbtn" data-act="del-note" data-id="${n.id}" aria-label="Delete note">${ico('trash')}</button>` : ''}</div><p>${n.body}</p></div>`;
 }
 const dealMini = (d) => h`<div><div class="grow"><button class="linkbtn" data-act="open-deal" data-id="${d.id}">${d.name}</button><div class="mute">${d.account || ''}</div></div>${stagePill(d.stage)}<b>${money(d.amount)}</b></div>`;
@@ -423,7 +439,7 @@ function contactBody(c) {
     <dt>Phone</dt><dd>${c.phone ? h`<a href="tel:${c.phone}">${c.phone}</a>` : dash}</dd>
     <dt>Company</dt><dd>${c.account || dash}</dd><dt>Job title</dt><dd>${c.job_title || dash}</dd>
     <dt>Owner</dt><dd>${team(c.owner_id)}</dd><dt>Visibility</dt><dd>${c.is_public ? 'Visible to contractors' : 'Employees only'}</dd>
-    <dt>Last change</dt><dd>${viaMark(c)} ${c.updated_at ? ago(c.updated_at) + ' by ' + team(c.updated_by) + (c.via === 'mcp_agent' ? "'s agent" : '') : dash}</dd></dl>
+    <dt>Last change</dt><dd>${viaMark(c)} ${c.updated_at ? ago(c.updated_at) + ' by ' + byLine(c) : dash}</dd></dl>
     ${perm('deals:read') ? h`<section class="sec"><h3>Deals</h3>${deals.length ? h`<div class="mini">${deals.map(dealMini)}</div>` : h`<span class="mute">No deals linked to this contact.</span>`}</section>` : ''}
     ${relSections('contacts', c)}`;
 }
@@ -434,7 +450,7 @@ function dealBody(d) {
     <dt>Expected close</dt><dd>${d.close_date ? fmtDate(d.close_date) : dash}</dd><dt>Company</dt><dd>${d.account || dash}</dd>
     <dt>Contact</dt><dd>${c ? h`<button class="linkbtn" data-act="open-contact" data-id="${c.id}">${c.name}</button>` : d.contact_email ? d.contact_email : dash}</dd>
     <dt>Owner</dt><dd>${team(d.owner_id)}</dd>
-    <dt>Last change</dt><dd>${viaMark(d)} ${d.updated_at ? ago(d.updated_at) + ' by ' + team(d.updated_by) + (d.via === 'mcp_agent' ? "'s agent" : '') : dash}</dd></dl>
+    <dt>Last change</dt><dd>${viaMark(d)} ${d.updated_at ? ago(d.updated_at) + ' by ' + byLine(d) : dash}</dd></dl>
     ${relSections('deals', d)}`;
 }
 
@@ -557,8 +573,8 @@ VIEWS.home = {
   },
 };
 function auditLine(a) {
-  const web = a.channel === 'web_ui', who = S.me.role === 'admin' ? team(a.user_id) + (web ? '' : "'s agent") : web ? 'You' : 'Your agent';
-  return h`<div><span style="padding-top:6px">${web ? human : agent}</span><div><span>${a.detail}</span><br><small>${who} · <span title="${fullTime(a.ts)}">${ago(a.ts)}</span></small></div>${a.allowed ? '' : h`<span class="pill bad">Denied</span>`}</div>`;
+  const web = a.channel === 'web_ui', sys = a.channel === 'mcp_system', who = sys ? `${a.agent_id} (system agent${a.owner ? ', owner ' + team(a.owner) : ''})` : S.me.role === 'admin' ? team(a.user_id) + (web ? '' : "'s agent") : web ? 'You' : 'Your agent';
+  return h`<div><span style="padding-top:6px">${sys ? system : web ? human : agent}</span><div><span>${a.detail}</span><br><small>${who} · <span title="${fullTime(a.ts)}">${ago(a.ts)}</span></small></div>${a.allowed ? '' : h`<span class="pill bad">Denied</span>`}</div>`;
 }
 
 const filterDeals = () => S.deals.filter((d) => {
@@ -617,10 +633,11 @@ VIEWS.tasks = {
 
 VIEWS.activity = {
   bar: () => h`${pageHead('Activity', S.me.role === 'admin' ? 'Everything people and their agents did, including refused requests.' : 'What you and your agent did, including refused requests.')}
-    <div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['web', 'You'], ['agent', 'Agents'], ['denied', 'Denied']].map(([k, l]) => h`<button data-act="act-filter" data-kind="${k}" aria-pressed="${F.activity.kind === k}">${l}</button>`)}</div>
-    <span class="grow"></span><div class="legend"><span>${human} Done in the app</span><span>${agent} Done by an agent</span></div></div>`,
+    <div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['web', 'You'], ['agent', S.me.role === 'admin' ? 'User agents' : 'Agents'], ...(S.me.role === 'admin' ? [['system', 'System agents']] : []), ['denied', 'Denied']].map(([k, l]) => h`<button data-act="act-filter" data-kind="${k}" aria-pressed="${F.activity.kind === k}">${l}</button>`)}</div>
+    ${F.activity.kind === 'system' ? sel('actAgent', 'act-agent', [['', 'All system agents'], ...(ACC?.agents || []).map((g) => [g.id, g.name])], F.activity.agent, 'Filter by system agent') : ''}
+    <span class="grow"></span><div class="legend"><span>${human} Done in the app</span><span>${agent} Done by an agent</span>${S.me.role === 'admin' ? h`<span>${system} Done by a system agent</span>` : ''}</div></div>`,
   body: () => {
-    const k = F.activity.kind, l = S.audit.filter((a) => k === 'all' || (k === 'web' && a.channel === 'web_ui') || (k === 'agent' && a.channel !== 'web_ui') || (k === 'denied' && !a.allowed));
+    const k = F.activity.kind, l = k === 'system' ? SYS : S.audit.filter((a) => k === 'all' || (k === 'web' && a.channel === 'web_ui') || (k === 'agent' && a.channel === 'mcp_agent') || (k === 'denied' && !a.allowed));
     return h`<div class="panel">${l.length ? h`<div class="feed">${l.map(auditLine)}</div>` : empty('No activity to show', 'Actions taken in the app or by an agent will be listed here.')}</div>`;
   },
 };
@@ -679,6 +696,97 @@ VIEWS.admin = {
     return h`<div class="stack">${users}${roles}</div>`;
   },
 };
+
+// System agents: service principals that sign in with a client ID and secret.
+const HARD = (a) => a.endsWith(':delete') || a === 'notes:read_confidential'; // never grantable to a system agent
+const AGENT_STATUS = { active: ['ok', 'Active'], disabled: ['', 'Disabled'], expired: ['bad', 'Expired'], no_secret: ['warn', 'No secret yet'], secret_expired: ['bad', 'Secret expired'] };
+const labelOf = (scope) => ACC.actions.find((x) => x.scope === scope)?.label || scope;
+const limitText = (d) => [d.accounts ? 'Accounts: ' + (d.accounts.join(', ') || 'none') : '', d.stages ? 'Stages: ' + (d.stages.join(', ') || 'none') : ''].filter(Boolean).join(' · ') || 'No limit';
+const dateOnly = (iso) => fmtDate(String(iso).slice(0, 10));
+const copyBtn = (text, label = 'Copy') => h`<button type="button" class="btn" data-act="copy-text" data-text="${text}">${label}</button>`;
+VIEWS.system = {
+  bar: () => pageHead('System agents', 'Service identities that sign in as themselves, with no person behind them.', h`<button class="btn primary" data-act="new-agent">${ico('plus')} New system agent</button>`),
+  body: () => {
+    if (!ACC || !ACC.agents) return h`<p class="mute">Loading…</p>`;
+    const tokenUrl = location.origin + '/token', mcpUrl = location.origin + '/mcp';
+    const how = h`<section class="panel"><header><h2>How an agent signs in</h2></header><div class="pad stack" style="gap:12px">
+      <p style="margin:0">The agent sends its client ID and secret to the token endpoint (HTTP Basic, <code>client_secret_basic</code>) and gets a token that lasts 10 minutes, with no refresh token. It then authenticates again. Its authority is its role and the permissions you grant here, limited by its data scope. Deleting records and reading confidential notes can never be granted.</p>
+      <div class="url-row"><span class="code">${tokenUrl}</span>${copyBtn(tokenUrl, 'Copy token URL')}</div>
+      <div class="url-row"><span class="code">${mcpUrl}</span>${copyBtn(mcpUrl, 'Copy MCP URL')}</div></div></section>`;
+    const row = (g) => {
+      const perms = g.effectiveScopes.map(labelOf), live = g.credentials.filter((c) => c.status === 'active'), [cls, label] = AGENT_STATUS[g.status];
+      return h`<tr data-agent="${g.id}"><td><b>${g.name}</b><small>${[g.name !== g.id ? g.id : '', g.purpose].filter(Boolean).join(' · ')}</small></td><td>${team(g.owner)}</td>
+        <td><span class="pill">${roleLabel(g.role)}</span><small title="${perms.join(', ')}">${perms.length ? (perms.length > 3 ? perms.slice(0, 3).join(', ') + ` and ${perms.length - 3} more` : perms.join(', ')) : 'Nothing: the role allows none of the grants'}</small></td>
+        <td>${limitText(g.dataScope)}</td>
+        <td><span class="pill ${cls}">${label}</span>${g.expiresAt ? h`<small>${new Date(g.expiresAt) < new Date() ? 'Expired' : 'Expires'} ${dateOnly(g.expiresAt)}</small>` : ''}</td>
+        <td class="nowrap">${live.length ? plural(live.length, 'active secret') : h`<span class="mute">No active secret</span>`}<small title="${g.lastUsedAt ? fullTime(g.lastUsedAt) : ''}">${g.lastUsedAt ? 'Last used ' + ago(g.lastUsedAt) : 'Never used'}</small></td>
+        <td><div class="acts"><button class="btn sm" data-act="edit-agent" data-id="${g.id}">Edit</button><button class="btn sm" data-act="agent-secrets" data-id="${g.id}">Secrets</button>
+          <button class="btn sm ${g.active ? 'danger' : ''}" data-act="agent-toggle" data-id="${g.id}">${g.active ? 'Disable' : 'Enable'}</button><button class="btn sm" data-act="agent-activity" data-id="${g.id}">Activity</button></div></td></tr>`;
+    };
+    const table = h`<section class="panel"><header><h2>Agents</h2></header>${ACC.agents.length ? h`<div class="tw"><table class="sa"><thead><tr><th>Agent</th><th>Owner</th><th>Role and permissions</th><th>Data scope</th><th>Status</th><th>Secrets</th><th></th></tr></thead><tbody>${ACC.agents.map(row)}</tbody></table></div>` : empty('No system agents yet', 'Create one to give a service its own identity.')}</section>`;
+    return h`<div class="stack">${how}${table}<p class="mute" style="margin:0">Looking for agents that act for a person? They connect with the person's own sign-in and are listed on the Agents tab.</p></div>`;
+  },
+};
+
+// The secret is shown once. It is removed from the page as soon as this dialog closes.
+function showSecret(s, name) {
+  const dlg = $('#confirmDlg'), tokenUrl = location.origin + '/token', until = s.expiresAt ? dateOnly(s.expiresAt) : '';
+  const curl = `curl -s -u '${s.clientId}:${s.clientSecret}' -d grant_type=client_credentials -d resource=${location.origin}/mcp ${tokenUrl}`;
+  put(dlg, h`<form method="dialog"><header><h2>Secret for ${name}</h2></header><div class="body">
+    <div class="once" role="alert"><b>Copy the secret now.</b> It is shown only once. Only a hash is stored, so a lost secret cannot be recovered: generate a new one instead.</div>
+    <div class="f"><label>Client ID</label><div class="url-row"><span class="code">${s.clientId}</span>${copyBtn(s.clientId)}</div></div>
+    <div class="f"><label>Client secret</label><div class="url-row"><span class="code" id="secretText">${s.clientSecret}</span>${copyBtn(s.clientSecret)}</div></div>
+    <div class="f"><label>Try it</label><div class="url-row"><span class="code">${curl}</span>${copyBtn(curl)}</div><div class="hint">${until ? 'This secret is valid until ' + until + '. ' : ''}The token endpoint answers with a token that lasts 10 minutes.</div></div>
+  </div><footer><button class="btn primary" value="done" id="secretDone">I have saved it</button></footer></form>`);
+  dlg.onclose = () => put(dlg, ''); // do not leave the secret in the page
+  dlg.showModal(); $('#secretDone', dlg).focus();
+}
+const afterClose = (fn) => setTimeout(fn, 60); // lets the form dialog finish closing first
+
+function agentForm(g) {
+  const edit = !!g, roles = ACC.roles.map((r) => [r.role, roleLabel(r.role)]);
+  const grantable = ACC.actions.filter((x) => !HARD(x.action));
+  const allowedFor = (role) => { const r = ACC.roles.find((x) => x.role === role); return r ? grantable.filter((x) => r.perms.includes(x.action) && r.agent.includes(x.scope)).map((x) => x.scope) : []; };
+  const accounts = ACC.accounts || [];
+  openForm({
+    title: edit ? `Edit ${g.name}` : 'New system agent', submit: edit ? 'Save changes' : 'Create agent and secret',
+    intro: edit ? `Client ID: ${g.id}. Changes apply on the agent's next call, even with a token it already holds. Tokens keep the permissions they were issued with, so widening them needs a new token.` : 'A system agent signs in as itself with a client ID and a secret. No person is behind it, so it holds only what you grant here.',
+    fields: [
+      ...(edit ? [] : [{ name: 'id', label: 'Client ID', required: true, max: 40, auto: 'off', hint: '3 to 40 lowercase letters, digits or hyphens, for example billing-bot. This cannot be changed later.' }]),
+      { name: 'name', label: 'Display name', value: g?.name, half: true, max: 80 },
+      { name: 'owner', label: 'Owner', type: 'select', options: ACC.users.filter((u) => u.active || u.id === g?.owner).map((u) => [u.id, u.name]), value: g?.owner || S.me.id, half: true },
+      { name: 'purpose', label: 'Purpose', value: g?.purpose, max: 200, hint: 'What this agent is for.' },
+      { name: 'role', label: 'Role', type: 'select', options: roles, value: g?.role || 'sales_rep', hint: 'The role sets the ceiling. The agent can never hold more than that role may delegate to agents (Admin → Role permissions).' },
+      { name: 'scopes', label: 'Permissions', type: 'checks', value: g ? g.scopes || g.effectiveScopes : [], hint: 'Tick only what this agent needs. Greyed-out items are not available to the chosen role. Delete and confidential notes are never offered.',
+        groups: ACC.groups.map((gr) => ({ label: gr.label, options: gr.actions.filter((a) => !HARD(a)).map((a) => { const m = ACC.actions.find((x) => x.action === a); return [m.scope, m.label]; }) })).filter((gr) => gr.options.length) },
+      { name: 'accounts', label: 'Limit to accounts', type: 'textarea', rows: 3, value: (g?.dataScope.accounts || []).join('\n'), hint: `One account per line. Leave empty for no limit.${accounts.length ? ' Accounts in the CRM: ' + accounts.join(', ') + '.' : ''} An agent with a data scope gets no tasks or notes.` },
+      { name: 'stages', label: 'Limit to stages', type: 'checks', options: S.meta.stages.map((x) => [x, x]), value: g?.dataScope.stages || [], hint: 'Leave all unticked for no limit.' },
+      { name: 'expires', label: 'Agent expires on', type: 'date', value: g?.expiresAt ? g.expiresAt.slice(0, 10) : '', half: true, hint: 'Optional. After this day it can no longer sign in.' },
+      ...(edit ? [] : [{ name: 'days', label: 'Secret valid for (days)', type: 'number', value: 90, min: 1, half: true, hint: 'Up to 365.' }]),
+    ],
+    onSubmit: async (d) => {
+      const lines = d.accounts.split('\n').map((x) => x.trim()).filter(Boolean);
+      const body = { name: d.name.trim(), owner: d.owner, purpose: d.purpose.trim(), role: d.role, scopes: d.scopes, dataScope: { ...(lines.length ? { accounts: lines } : {}), ...(d.stages.length ? { stages: d.stages } : {}) }, expires: d.expires || null };
+      const r = await api(edit ? '/api/admin/agent/update' : '/api/admin/agent/create', edit ? { id: g.id, ...body } : { id: d.id.trim(), ...body, days: Number(d.days) });
+      if (r.ok) { toast(edit ? 'Agent saved' : 'Agent created'); await refresh({ access: true, force: true }); if (!edit) afterClose(() => showSecret(r.data.secret, r.data.agent.name)); }
+      return r;
+    },
+  });
+  const form = $('#formDlg form'), apply = () => {
+    const ok = allowedFor(form.elements.role.value);
+    $$('input[name=scopes]', form).forEach((i) => { const can = ok.includes(i.value); i.disabled = !can; if (!can) i.checked = false; i.closest('label').classList.toggle('off', !can); });
+  };
+  form.elements.role.addEventListener('change', apply); apply();
+}
+const agentById = (id) => ACC.agents.find((x) => x.id === id);
+function secretsDialog(g) {
+  const dlg = $('#formDlg'), pill = (c) => h`<span class="pill ${c.status === 'active' ? 'ok' : c.status === 'expired' ? 'bad' : ''}">${c.status[0].toUpperCase() + c.status.slice(1)}</span>`;
+  put(dlg, h`<form method="dialog" novalidate><header><h2>Secrets for ${g.name}</h2><button type="button" class="btn ghost iconbtn" data-act="close-form" aria-label="Close">${ico('x')}</button></header>
+    <div class="body"><p class="mute" style="margin:0">Only a hash of each secret is stored. For a rotation, generate a new secret and keep the old one for now, switch the agent over, then revoke the old one.</p>
+    ${g.credentials.length ? h`<div class="list" style="border:1px solid var(--line);border-radius:var(--r)">${g.credentials.map((c) => h`<div><div class="grow"><span class="t">${c.id}</span><small>Created ${ago(c.createdAt)}${c.expiresAt ? ' · ' + (c.status === 'expired' ? 'expired ' : 'expires ') + dateOnly(c.expiresAt) : ' · no expiry'}</small></div>${pill(c)}${c.status === 'active' ? h`<button type="button" class="btn sm danger" data-act="revoke-secret" data-id="${g.id}" data-cred="${c.id}">Revoke</button>` : ''}</div>`)}</div>` : empty('No secret yet', 'Generate one so this agent can sign in.')}</div>
+    <footer><button type="button" class="btn" data-act="close-form">Close</button><button type="button" class="btn primary" data-act="new-secret" data-id="${g.id}">Generate new secret</button></footer></form>`);
+  if (!dlg.open) dlg.showModal();
+}
 
 /* ---------- render ---------- */
 function render(barToo = false) {
@@ -744,7 +852,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 
 ACT.sort = (el) => { const f = F.contacts, k = el.dataset.key; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; bodyOnly(); };
 ACT['pipe-mode'] = (el) => { F.pipeline.mode = el.dataset.mode; put($('#bar'), VIEWS.pipeline.bar()); bodyOnly(); };
-ACT['act-filter'] = (el) => { F.activity.kind = el.dataset.kind; put($('#bar'), VIEWS.activity.bar()); bodyOnly(); };
+ACT['act-filter'] = (el) => {
+  F.activity.kind = el.dataset.kind; if (F.activity.kind !== 'system') F.activity.agent = '';
+  put($('#bar'), VIEWS.activity.bar());
+  if (F.activity.kind === 'system') { SYS = []; refresh({ access: true, force: true }).then(() => put($('#bar'), VIEWS.activity.bar())); } else bodyOnly();
+};
+CHG['act-agent'] = (el) => { F.activity.agent = el.value; refresh({ force: true }); };
 for (const k of ['contacts', 'pipeline', 'tasks']) INP['search-' + k] = (el) => { F[k].q = el.value; bodyOnly(); };
 CHG['c-status'] = (el) => { F.contacts.status = el.value; bodyOnly(); };
 CHG['c-owner'] = (el) => { F.contacts.owner = el.value; bodyOnly(); };
@@ -813,10 +926,47 @@ const scopeOf = (a) => ACC.actions.find((x) => x.action === a).scope;
 CHG['role-perm'] = (el) => changeRole(el.dataset.role, (r) => { const a = el.dataset.action; r.perms = r.perms.filter((x) => x !== a); if (el.checked) r.perms.push(a); else r.agent = r.agent.filter((s) => s !== scopeOf(a)); });
 CHG['role-agent'] = (el) => changeRole(el.dataset.role, (r) => { const s = el.dataset.scope; r.agent = r.agent.filter((x) => x !== s); if (el.checked) r.agent.push(s); });
 
+// system agents
+ACT['new-agent'] = () => agentForm();
+ACT['edit-agent'] = (el) => agentForm(agentById(el.dataset.id));
+ACT['agent-secrets'] = (el) => secretsDialog(agentById(el.dataset.id));
+ACT['new-secret'] = (el) => {
+  const g = agentById(el.dataset.id);
+  $('#formDlg').close();
+  openForm({
+    title: `New secret for ${g.name}`, submit: 'Generate secret',
+    intro: 'By default every older secret stops working at once, and so do tokens made from them. Keep them if the agent still has to be switched over.',
+    fields: [{ name: 'keep', label: 'Keep the previous secret working for now', type: 'checkbox', value: false }, { name: 'days', label: 'Valid for (days)', type: 'number', value: 90, min: 1, hint: 'Up to 365.' }],
+    onSubmit: async (d) => {
+      const r = await api('/api/admin/agent/secret', { id: g.id, replace: !d.keep, days: Number(d.days) });
+      await refresh({ access: true, force: true });
+      if (r.ok) afterClose(() => showSecret(r.data, g.name));
+      return r;
+    },
+  });
+};
+ACT['revoke-secret'] = async (el) => {
+  const g = agentById(el.dataset.id);
+  if (!(await confirmBox({ title: 'Revoke this secret?', body: `The agent can no longer sign in with it, and tokens already made from it stop working. ${g.name} keeps any other secret.`, confirm: 'Revoke', danger: true }))) { secretsDialog(agentById(el.dataset.id)); return; }
+  const r = await api('/api/admin/agent/credential/revoke', { id: el.dataset.id, credentialId: el.dataset.cred });
+  r.ok ? toast('Secret revoked') : toast(r.error, true);
+  await refresh({ access: true, force: true }); secretsDialog(agentById(el.dataset.id));
+};
+ACT['agent-toggle'] = async (el) => {
+  const g = agentById(el.dataset.id);
+  if (g.active && !(await confirmBox({ title: `Disable ${g.name}?`, body: 'It can no longer sign in, and tokens it already holds stop working on its next call. You can enable it again later.', confirm: 'Disable agent' }))) return;
+  await mutate('/api/admin/agent', { id: g.id, active: !g.active }, g.active ? 'Agent disabled' : 'Agent enabled', { access: true });
+};
+ACT['agent-activity'] = (el) => { F.activity.kind = 'system'; F.activity.agent = el.dataset.id; go('activity'); };
+ACT['copy-text'] = async (el) => {
+  try { await navigator.clipboard.writeText(el.dataset.text); const t = el.textContent; el.textContent = 'Copied'; setTimeout(() => { el.textContent = t; }, 1500); }
+  catch { toast('Copy did not work. Select the text and copy it by hand.', true); }
+};
+
 /* ---------- start ---------- */
 refresh({ force: true });
 setInterval(() => {
-  if (document.hidden || view === 'agents' || view === 'admin' || $$('dialog[open]').some((d) => d.id !== 'drawer')) return;
+  if (document.hidden || view === 'agents' || view === 'admin' || view === 'system' || $$('dialog[open]').some((d) => d.id !== 'drawer')) return;
   refresh().catch(() => {});
 }, 8000);
 </script>

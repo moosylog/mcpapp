@@ -1,6 +1,6 @@
 """Browser test for the web UI (needs Playwright + Chromium).
    npx wrangler dev --local   then   python3 test/ui.py        Screenshots go to $SHOTS (default /tmp/shots)."""
-import os, re, sys, json, traceback
+import os, re, sys, json, base64, traceback
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.environ.get('BASE', 'http://127.0.0.1:8787')
@@ -44,7 +44,7 @@ with sync_playwright() as p:
         page.fill('input[name=username]', 'alice'); page.fill('input[name=password]', 'demo1234'); page.click('button.go')
         page.wait_for_selector('.ledger', timeout=10000)
     step('sign in and land on Today', signin)
-    step('header shows the user and every tab', lambda: (expect(page.locator('#who')).to_contain_text('Alice'), expect(page.locator('#tabs a')).to_have_count(7)))
+    step('header shows the user and every tab', lambda: (expect(page.locator('#who')).to_contain_text('Alice'), expect(page.locator('#tabs a')).to_have_count(8)))
     step('today: ledger, stages, tasks and activity render', lambda: (expect(page.locator('.ledger b').first).to_contain_text('$'), expect(page.locator('.bar-r')).to_have_count(6), expect(page.locator('.panel header h2', has_text='Recent activity')).to_be_visible()))
     shot('01-today')
 
@@ -90,7 +90,7 @@ with sync_playwright() as p:
         page.click('#drawer [data-act=open-contact]'); expect(page.locator('#dTitle')).to_contain_text('Jane Doe'); assert '#contacts/' in page.url
     step('follow the contact link from a deal', contact_link)
     page.keyboard.press('Escape'); page.wait_for_function("!document.querySelector('#drawer').open")
-    step('Escape closes the panel and clears the URL id', lambda: (None if re.search(r'#contacts$', page.url) else (_ for _ in ()).throw(AssertionError(page.url))))
+    step('Escape closes the panel and clears the URL id', lambda: page.wait_for_function("() => /#contacts$/.test(location.href)", timeout=3000))  # the URL changes a tick after the drawer closes
     page.click('a.tab[href="#pipeline"]')
     def list_mode():
         page.click('[data-mode=list]'); expect(page.locator('table tbody tr')).to_have_count(7)
@@ -212,6 +212,104 @@ with sync_playwright() as p:
         page.click('tr:has-text("Zoe Park") [data-act=edit-user]'); page.click('#formDlg [data-act=del-user]'); expect(page.locator('#formDlg')).to_contain_text('Delete Zoe Park')
         page.select_option('#f_reassignTo', 'bob'); page.click('#formOk'); expect(toast()).to_contain_text('User deleted'); expect(page.locator('table').first).not_to_contain_text('Zoe Park')
     step('delete a user and hand over their records', del_user)
+
+    print('\nSystem agents')
+    def token_for(cid, secret, **extra):
+        r = ctx.request.post(BASE + '/token', form={'grant_type': 'client_credentials', 'resource': BASE + '/mcp', **extra}, headers={'authorization': 'Basic ' + base64.b64encode(f'{cid}:{secret}'.encode()).decode()})
+        return r.status, r.json()
+    def mcp(tok, name, args):
+        r = ctx.request.post(BASE + '/mcp', data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}), headers={'authorization': 'Bearer ' + tok, 'content-type': 'application/json', 'accept': 'application/json, text/event-stream'})
+        t = r.text(); line = next((l for l in t.split('\n') if l.startswith('data:')), None); return json.loads(line[5:] if line else t)
+    page.click('a.tab[href="#system"]'); page.wait_for_selector('table.sa tbody tr')
+    shot('10b-system-agents')
+    step('the tab lists the five demo agents with status, owner and data scope', lambda: (expect(page.locator('table.sa tbody tr')).to_have_count(5), expect(page.locator('tr[data-agent=pipeline-bot]')).to_contain_text('Acme Corp, Globex, Initech'), expect(page.locator('tr[data-agent=pipeline-bot]')).to_contain_text('Bob'), expect(page.locator('tr[data-agent=disabled-bot]')).to_contain_text('Disabled'), expect(page.locator('tr[data-agent=expired-bot]')).to_contain_text('Expired'), expect(page.locator('tr[data-agent=report-agent]')).to_contain_text('No secret yet')))
+    step('the token and MCP URLs are shown', lambda: (expect(page.locator('.url-row .code').nth(0)).to_contain_text('/token'), expect(page.locator('.url-row .code').nth(1)).to_contain_text('/mcp')))
+    def role_greys_out():
+        page.click('[data-act=new-agent]')
+        page.select_option('#f_role', 'contractor'); expect(page.locator('input[name=scopes][value="crm:deals.read"]')).to_be_disabled()
+        page.select_option('#f_role', 'sales_rep'); expect(page.locator('input[name=scopes][value="crm:deals.read"]')).to_be_enabled()
+        expect(page.locator('input[name=scopes][value="crm:deals.delete"]')).to_have_count(0)       # never offered
+        expect(page.locator('input[name=scopes][value="crm:confidential.read"]')).to_have_count(0)
+        page.keyboard.press('Escape')
+    step('role changes grey out permissions it cannot hold; delete and confidential are never offered', role_greys_out)
+    holder = {}
+    def create_agent():
+        page.click('[data-act=new-agent]')
+        page.fill('#f_id', 'Bad ID'); page.click('#formOk'); expect(page.locator('#formErr')).to_contain_text('client ID')
+        page.fill('#f_id', 'ui-bot'); page.fill('#f_name', 'UI bot'); page.select_option('#f_owner', 'bob'); page.fill('#f_purpose', 'Made by the UI test'); page.select_option('#f_role', 'sales_rep')
+        page.click('#formOk'); expect(page.locator('#formErr')).to_contain_text('at least one permission')
+        page.check('input[name=scopes][value="crm:deals.read"]'); page.check('input[name=scopes][value="crm:deals.write"]'); page.fill('#f_accounts', 'Acme Corp')
+        shot('10c-new-agent-form')
+        page.click('#formOk'); expect(toast()).to_contain_text('Agent created')
+        expect(page.locator('#confirmDlg')).to_contain_text('shown only once'); shot('10d-secret-once')
+        holder['secret'] = page.inner_text('#secretText'); assert len(holder['secret']) >= 32, holder
+        page.click('#confirmDlg [data-act=copy-text] >> nth=1')
+        page.click('#secretDone'); expect(page.locator('#confirmDlg')).to_be_empty()   # cleared when the dialog closes
+        assert holder['secret'] not in page.content(), 'the secret is still in the page'
+        expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Active'); expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Acme Corp')
+    step('create an agent: errors first, the secret shown once and gone from the page after', create_agent)
+    def secret_works():
+        st, t = token_for('ui-bot', holder['secret']); assert st == 200 and t['scope'] == 'crm:deals.read crm:deals.write', (st, t)
+        holder['token'] = t['access_token']
+        page.reload(); page.wait_for_selector('table.sa tbody tr'); expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Last used')
+    step('the secret signs in, and the list shows when it was last used', secret_works)
+    def edit_agent():
+        page.click('tr[data-agent=ui-bot] [data-act=edit-agent]'); expect(page.locator('#formDlg')).to_contain_text('Client ID: ui-bot')
+        page.fill('#f_accounts', 'Globex'); page.check('input[name=stages][value="Qualified"]'); page.click('#formOk'); expect(toast()).to_contain_text('Agent saved')
+        expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Accounts: Globex'); expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Stages: Qualified')
+        r = mcp(holder['token'], 'list_deals', {'limit': 100}); items = json.loads(r['result']['content'][0]['text'])['items']
+        assert all(d['account'] == 'Globex' and d['stage'] == 'Qualified' for d in items), items
+    step('edit the data scope: a live token follows it at once', edit_agent)
+    def rotate():
+        page.click('tr[data-agent=ui-bot] [data-act=agent-secrets]'); expect(page.locator('#formDlg')).to_contain_text('Secrets for UI bot'); expect(page.locator('#formDlg .list > div')).to_have_count(1)
+        page.click('#formDlg [data-act=new-secret]'); page.check('#f_keep'); page.click('#formOk'); expect(page.locator('#confirmDlg')).to_contain_text('shown only once')
+        holder['second'] = page.inner_text('#secretText'); page.click('#secretDone')
+        assert token_for('ui-bot', holder['secret'])[0] == 200 and token_for('ui-bot', holder['second'])[0] == 200
+    step('regenerate and keep the old secret: both work during the rotation', rotate)
+    def revoke_old():
+        page.click('tr[data-agent=ui-bot] [data-act=agent-secrets]'); expect(page.locator('#formDlg .list > div')).to_have_count(2)
+        page.click('#formDlg [data-act=revoke-secret] >> nth=1'); page.click('#cYes'); expect(toast()).to_contain_text('Secret revoked')
+        expect(page.locator('#formDlg')).to_contain_text('Revoked'); page.keyboard.press('Escape')
+        assert token_for('ui-bot', holder['secret'])[0] == 401 and token_for('ui-bot', holder['second'])[0] == 200
+    step('revoke the old secret: only that one stops', revoke_old)
+    def replace():
+        page.click('tr[data-agent=ui-bot] [data-act=agent-secrets]'); page.click('#formDlg [data-act=new-secret]'); page.click('#formOk'); expect(page.locator('#confirmDlg')).to_contain_text('shown only once')
+        holder['third'] = page.inner_text('#secretText'); page.click('#secretDone')
+        assert token_for('ui-bot', holder['second'])[0] == 401 and token_for('ui-bot', holder['third'])[0] == 200
+    step('regenerate without keeping: the old secret stops at once', replace)
+    def toggle():
+        st, t = token_for('ui-bot', holder['third']); tok = t['access_token']
+        page.click('tr[data-agent=ui-bot] [data-act=agent-toggle]'); expect(page.locator('#confirmDlg')).to_contain_text('Disable UI bot'); page.click('#cYes')
+        expect(toast()).to_contain_text('Agent disabled'); expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Disabled')
+        assert token_for('ui-bot', holder['third'])[0] == 401
+        assert ctx.request.post(BASE + '/mcp', data='{}', headers={'authorization': 'Bearer ' + tok, 'content-type': 'application/json', 'accept': 'application/json, text/event-stream'}).status == 401
+        page.click('tr[data-agent=ui-bot] [data-act=agent-toggle]'); expect(toast()).to_contain_text('Agent enabled'); expect(page.locator('tr[data-agent=ui-bot]')).to_contain_text('Active')
+    step('disable stops a live token at once; enable brings the agent back', toggle)
+    def marker():
+        sec = api(ctx, '/api/admin/agent/secret', {'id': 'enrichment-agent'})['data']['clientSecret']
+        st, t = token_for('enrichment-agent', sec); assert st == 200, t
+        r = mcp(t['access_token'], 'create_contact', {'name': 'Marker Test', 'email': 'marker@example.com', 'account': 'Testco'}); assert not r['result'].get('isError'), r
+        page.goto(BASE + '/#contacts'); page.reload(); page.wait_for_selector('table tbody tr'); page.fill('input[type=search]', 'Marker Test')
+        expect(page.locator('table tbody tr .mk.s')).to_have_count(1); page.click('table tbody tr >> nth=0'); expect(page.locator('#drawer')).to_contain_text('by system agent enrichment-agent')
+        shot('10f-system-marker'); page.keyboard.press('Escape'); page.goto(BASE + '/#system'); page.wait_for_selector('table.sa tbody tr')
+    step('a record changed by a system agent says so instead of looking like a web edit', marker)
+    def activity():
+        page.click('tr[data-agent=ui-bot] [data-act=agent-activity]'); page.wait_for_selector('.feed')
+        expect(page.locator('#actAgent')).to_have_value('ui-bot'); expect(page.locator('.feed')).to_contain_text('ui-bot (system agent, owner Bob)'); expect(page.locator('.feed .mk.s').first).to_be_visible()
+        expect(page.locator('.feed')).not_to_contain_text('enrichment-agent'); shot('10e-activity-system')
+        page.select_option('#actAgent', ''); expect(page.locator('.feed')).to_contain_text('enrichment-agent')
+    step('the Activity button opens the audit trail filtered to that agent', activity)
+    def activity_kinds():
+        page.click('[data-kind=web]'); expect(page.locator('.feed .mk.s')).to_have_count(0)
+        page.click('[data-kind=agent]'); expect(page.locator('.feed .mk.s')).to_have_count(0)
+        page.click('[data-kind=system]'); page.wait_for_selector('.feed .mk.s'); expect(page.locator('.feed .mk.h')).to_have_count(0)
+        page.click('[data-kind=denied]'); expect(page.locator('.feed .pill.bad').first).to_be_visible(); page.click('[data-kind=all]')
+    step('activity filters by channel, including system agents', activity_kinds)
+    def narrow():
+        page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(300)
+        w = page.evaluate('[document.documentElement.scrollWidth, document.documentElement.clientWidth]'); page.set_viewport_size({'width': 1280, 'height': 860})
+        assert w[0] <= w[1] + 1, w
+    step('the tab does not scroll the page sideways on a phone', narrow)
 
     print('\nAccount')
     def password_flow():

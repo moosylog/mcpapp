@@ -1,11 +1,22 @@
-// One policy evaluator for both channels (web_ui and mcp_agent).
+// One policy evaluator for all channels: web_ui, mcp_agent (acting for a user) and mcp_system (a service principal).
 export type Role = 'admin' | 'sales_rep' | 'junior_rep' | 'auditor' | 'contractor';
 export type Action =
   | 'deals:read' | 'deals:create' | 'deals:update' | 'deals:delete'
   | 'contacts:read' | 'contacts:create' | 'contacts:update' | 'contacts:delete'
   | 'tasks:read' | 'tasks:create' | 'tasks:update' | 'tasks:delete'
   | 'notes:read' | 'notes:create' | 'notes:delete' | 'notes:read_confidential';
-export interface Actor { userId: string; role: Role; channel: 'web_ui' | 'mcp_agent'; scopes: string[]; perms: Action[]; ceiling: string[] }
+export interface DataScope { accounts?: string[]; stages?: string[] } // a missing list means "no limit"; an empty list means "nothing"
+export interface SystemAgent { id: string; owner: string; credentialId: string; tokenId: string; dataScope: DataScope }
+export interface Actor { userId: string; role: Role; channel: 'web_ui' | 'mcp_agent' | 'mcp_system'; scopes: string[]; perms: Action[]; ceiling: string[]; agent?: SystemAgent }
+
+// System agents can never be granted these, whatever their role says.
+export const AGENT_HARD_DENY: Action[] = ['contacts:delete', 'deals:delete', 'tasks:delete', 'notes:delete', 'notes:read_confidential'];
+export const isScoped = (d: DataScope) => !!(d.accounts || d.stages);
+// Only the keys present on `row` are checked: contacts have no stage.
+export function inScope(d: DataScope, row: { account?: string | null; stage?: string | null }) {
+  const has = (list: string[] | undefined, v: string | null | undefined) => !list || v === undefined || list.some((x) => x.toLowerCase() === String(v ?? '').toLowerCase());
+  return has(d.accounts, row.account) && has(d.stages, row.stage);
+}
 
 export const ROLES = ['admin', 'sales_rep', 'junior_rep', 'auditor', 'contractor'] as const;
 // Seed values only. Live users and roles are stored in D1 and edited in the admin console.
@@ -72,10 +83,20 @@ export const maskPhone = (p: string) => (p ? p.replace(/\d(?=(?:\D*\d){2})/g, '*
 // Edits and deletes of existing rows: everyone except admins may only touch rows they own.
 const OWN_ROWS: Action[] = ['deals:update', 'deals:delete', 'contacts:update', 'contacts:delete', 'tasks:update', 'tasks:delete', 'notes:delete'];
 
-export function decide(a: Actor, action: Action, res?: { owner_id?: string | null }): { allowed: boolean; reason?: string } {
+export function decide(a: Actor, action: Action, res?: { owner_id?: string | null; account?: string | null; stage?: string | null }): { allowed: boolean; reason?: string } {
   const deny = (reason: string) => ({ allowed: false, reason });
   // 1. The user's own role always applies; an agent can never exceed its human.
   if (!a.perms.includes(action)) return deny(`role '${a.role}' lacks ${action}`);
+  // System agents: hard-deny list, then role and grants, then token scopes, then data scope. The data scope replaces the row-owner rule.
+  if (a.channel === 'mcp_system') {
+    const scope = SCOPE[action], d = a.agent!.dataScope;
+    if (AGENT_HARD_DENY.includes(action)) return deny(`system agents can never hold ${scope}`);
+    if (!a.ceiling.includes(scope)) return deny(`agent '${a.agent!.id}' is not granted ${scope}`);
+    if (!a.scopes.includes(scope)) return deny(`scope ${scope} is not in this token`);
+    if (isScoped(d) && /^(tasks|notes):/.test(action)) return deny(`${action} cannot be limited by data scope, so scoped agents may not use it`);
+    if (res && !inScope(d, res)) return deny('outside the data scope of this agent');
+    return { allowed: true };
+  }
   // 2. Row-level rule (only evaluated when a concrete row is given).
   if (res && OWN_ROWS.includes(action) && a.role !== 'admin' && res.owner_id !== a.userId)
     return deny(`row-level rule: ${action.split(':')[0].replace(/s$/, '')} is owned by '${res.owner_id ?? 'nobody'}', not '${a.userId}'`);

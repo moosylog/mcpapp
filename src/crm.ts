@@ -1,6 +1,6 @@
 import { BREAK_GLASS_ID, ensureBreakGlass, getUser, hashPassword } from './auth';
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
-import { Actor, Action, ALL_ACTIONS, GROUPS, ROLES, ROLE_PERMS, SCOPE, SCOPE_LABEL, SEED_CEILING, SEED_USERS, decide, maskEmail, maskPhone } from './policy';
+import { Actor, Action, ALL_ACTIONS, GROUPS, ROLES, ROLE_PERMS, SCOPE, SCOPE_LABEL, SEED_CEILING, SEED_USERS, decide, inScope, maskEmail, maskPhone } from './policy';
 
 export interface Env { CRM_DB: D1Database; OAUTH_KV: KVNamespace; OAUTH_PROVIDER: OAuthHelpers; DEMO_PASSWORD?: string; BREAK_GLASS_PASSWORD?: string }
 export type R<T = unknown> = { ok: true; data: T } | { ok: false; error: string; code?: 'denied' | 'not_found' | 'invalid' };
@@ -28,11 +28,23 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, done INTEGER DEFAULT 0, owner_id TEXT)',
   'CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, deal_id INTEGER, body TEXT)',
   'CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT DEFAULT CURRENT_TIMESTAMP, channel TEXT, user_id TEXT, action TEXT, allowed INTEGER, detail TEXT)',
+  'CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT, owner TEXT, purpose TEXT, role TEXT, scopes TEXT, data_scope TEXT, active INTEGER DEFAULT 1, expires_at TEXT, created_at TEXT, last_used_at TEXT)',
+  'CREATE TABLE IF NOT EXISTS agent_credentials (id TEXT PRIMARY KEY, agent_id TEXT, secret_hash TEXT, created_at TEXT, expires_at TEXT, revoked_at TEXT)',
+];
+// Demo system agents. They have no secret until an admin creates one. `scopes` narrows the role's agent ceiling, never widens it.
+// [id, owner, purpose, role, scopes, data scope, active, expires_at]
+const SEED_AGENTS: [string, string, string, string, string[] | null, object, number, string | null][] = [
+  ['pipeline-bot', 'bob', 'Reads deals and updates stages for a set of accounts', 'sales_rep', ['crm:deals.read', 'crm:deals.write'], { accounts: ['Acme Corp', 'Globex', 'Initech'] }, 1, null],
+  ['enrichment-agent', 'charlie', 'Reads and creates contacts', 'sales_rep', ['crm:contacts.read', 'crm:contacts.create'], {}, 1, null],
+  ['report-agent', 'diana', 'Read-only deal reporting, masked emails', 'auditor', ['crm:deals.read'], {}, 1, null],
+  ['disabled-bot', 'alice', 'Demo: a disabled agent', 'auditor', null, {}, 0, null],
+  ['expired-bot', 'alice', 'Demo: an expired agent', 'auditor', null, {}, 1, '2026-01-01T00:00:00.000Z'],
 ];
 // Columns added after the first release. ALTER TABLE keeps data in databases created by older versions.
 const COLUMNS: Record<string, [string, string][]> = {
   contacts: [['phone', 'TEXT'], ['job_title', 'TEXT'], ['status', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'], ['updated_by', 'TEXT'], ['via', 'TEXT']],
   deals: [['contact_id', 'INTEGER'], ['close_date', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'], ['updated_by', 'TEXT'], ['via', 'TEXT']],
+  audit: [['principal_type', 'TEXT'], ['agent_id', 'TEXT'], ['owner', 'TEXT'], ['credential_id', 'TEXT'], ['token_id', 'TEXT']],
   tasks: [['due_date', 'TEXT'], ['contact_id', 'INTEGER'], ['deal_id', 'INTEGER'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'], ['updated_by', 'TEXT'], ['via', 'TEXT']],
   notes: [['contact_id', 'INTEGER'], ['author_id', 'TEXT'], ['confidential', 'INTEGER DEFAULT 0'], ['created_at', 'TEXT'], ['via', 'TEXT']],
 };
@@ -114,6 +126,8 @@ export function init(env: Env, force = false): Promise<void> {
 async function run(env: Env, force: boolean) {
   const db = env.CRM_DB;
   if (force) await db.batch(['deals', 'contacts', 'tasks', 'notes', 'audit'].map((t) => db.prepare(`DROP TABLE IF EXISTS ${t}`)));
+  // A reset restores the demo agents to their starting setup. Agents an admin created, and every secret, stay.
+  if (force) await db.batch(SEED_AGENTS.map((x) => db.prepare('DELETE FROM agents WHERE id=?').bind(x[0])));
   const hadNotes = (await columnsOf(db, 'notes')).length > 0;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
   const legacyNotes = hadNotes && !(await columnsOf(db, 'notes')).includes('confidential');
@@ -128,6 +142,8 @@ async function run(env: Env, force: boolean) {
     const pw = await hashPassword(env.DEMO_PASSWORD || 'demo1234');
     await db.batch(SEED_USERS.map(([id, name, title, role]) => db.prepare('INSERT OR IGNORE INTO users (id,name,title,role,pw) VALUES (?,?,?,?,?)').bind(id, name, title, role, pw)));
   }
+  await db.batch(SEED_AGENTS.map(([id, owner, purpose, role, scopes, data, active, expires]) => db.prepare('INSERT OR IGNORE INTO agents (id,name,owner,purpose,role,scopes,data_scope,active,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, id, owner, purpose, role, scopes && JSON.stringify(scopes), JSON.stringify(data), active, expires, now())));
   await ensureBreakGlass(env); // after seeding, so a fresh database still gets its demo users
   if (force || !(await metaGet(db, 'seeded'))) {
     const empty = !(await db.prepare('SELECT 1 FROM deals LIMIT 1').first()) && !(await db.prepare('SELECT 1 FROM contacts LIMIT 1').first());
@@ -140,12 +156,15 @@ export async function reset(env: Env) { await env.CRM_DB.prepare('DELETE FROM ro
 
 /* ------------------------------------------------------------------ audit + guards */
 
-async function log(env: Env, a: Actor, action: string, allowed: boolean, detail: string) {
+export async function log(env: Env, a: Actor, action: string, allowed: boolean, detail: string) {
   const db = env.CRM_DB;
-  await db.prepare('INSERT INTO audit (channel,user_id,action,allowed,detail) VALUES (?,?,?,?,?)').bind(a.channel, a.userId, action, allowed ? 1 : 0, detail.slice(0, 400)).run();
+  const g = a.agent, type = g ? 'system' : a.channel === 'web_ui' ? 'user' : 'delegated';
+  await db.prepare('INSERT INTO audit (channel,user_id,action,allowed,detail,principal_type,agent_id,owner,credential_id,token_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind(a.channel, a.userId, action, allowed ? 1 : 0, detail.slice(0, 400), type, g?.id ?? null, g?.owner ?? null, g?.credentialId ?? null, g?.tokenId ?? null).run();
   if (Math.random() < 0.02) await db.prepare('DELETE FROM audit WHERE id < (SELECT MAX(id) - 5000 FROM audit)').run(); // keep the trail bounded
 }
-async function gate(env: Env, a: Actor, action: Action, detail: string, res?: { owner_id?: string | null }): Promise<string | null> {
+type Res = Parameters<typeof decide>[2];
+async function gate(env: Env, a: Actor, action: Action, detail: string, res?: Res): Promise<string | null> {
   const d = decide(a, action, res);
   await log(env, a, action, d.allowed, d.allowed ? detail : `${detail} (${d.reason})`);
   return d.allowed ? null : d.reason!;
@@ -157,6 +176,7 @@ const LABEL: Record<Table, string> = { contacts: 'contact', deals: 'deal', tasks
 const ownerOf = (t: Table, row: any) => (t === 'notes' ? row.author_id : row.owner_id);
 // Rows an actor must not know exist.
 function visible(a: Actor, t: Table, row: any) {
+  if (a.agent && (t === 'contacts' || t === 'deals') && !inScope(a.agent.dataScope, row)) return false;
   if (t === 'contacts' && a.role === 'contractor') return !!row.is_public;
   if (t === 'notes' && row.confidential) return can(a, 'notes:read_confidential');
   return true;
@@ -167,8 +187,14 @@ async function guard(env: Env, a: Actor, action: Action, t: Table, id: number, d
   if (!Number.isInteger(id) || id < 1) return { err: invalid('id must be a positive integer') };
   if (!can(a, action)) return { err: denied((await gate(env, a, action, detail))!) };
   const row = await env.CRM_DB.prepare(`SELECT * FROM ${t} WHERE id=?`).bind(id).first<any>();
-  if (!row || !visible(a, t, row)) return { err: missing(`${LABEL[t]} ${id} not found`) };
-  const err = await gate(env, a, action, detail, { owner_id: ownerOf(t, row) });
+  if (!row || !visible(a, t, row)) {
+    if (!a.agent) return { err: missing(`${LABEL[t]} ${id} not found`) };
+    // Same answer for "missing" and "out of scope", so an agent cannot probe for rows. The refusal is logged.
+    const why = `${LABEL[t]} ${id} is outside this agent's data scope or does not exist`;
+    await log(env, a, action, false, `${detail} (${why})`);
+    return { err: denied(why) };
+  }
+  const err = await gate(env, a, action, detail, { owner_id: ownerOf(t, row), account: row.account, stage: row.stage });
   return err ? { err: denied(err) } : { row };
 }
 
@@ -226,11 +252,22 @@ function readTask(b: In, create: boolean) {
 const changedKeys = (before: In, v: In) => Object.keys(v).filter((k) => String(v[k] ?? '') !== String(before[k] ?? ''));
 
 // Only admins may hand a record to someone else.
+async function outOfScope(env: Env, a: Actor, action: Action, row: { account?: string | null; stage?: string | null }, detail: string) {
+  return a.agent ? gate(env, a, action, detail, { account: row.account ?? '', stage: row.stage }) : null;
+}
+function scopeWhere(a: Actor, t: 'contacts' | 'deals', c: string[], b: any[]) {
+  const d = a.agent?.dataScope;
+  for (const [col, list] of [['account', d?.accounts], ['stage', t === 'deals' ? d?.stages : undefined]] as const) {
+    if (!list) continue;
+    c.push(list.length ? `${col} COLLATE NOCASE IN (${list.map(() => '?').join(',')})` : '1=0');
+    b.push(...list);
+  }
+}
 async function resolveOwner(env: Env, a: Actor, wanted: any): Promise<string | undefined | R<never>> {
   if (wanted === undefined || wanted === null || wanted === '') return undefined;
   const id = String(wanted).trim().toLowerCase();
   if (id === a.userId) return id;
-  if (a.role !== 'admin') return denied('only admins can assign records to another owner');
+  if (a.role !== 'admin' || a.agent) return denied('only admins can assign records to another owner');
   const u = await env.CRM_DB.prepare('SELECT 1 FROM users WHERE id=? AND active=1').bind(id).first();
   return u ? id : invalid(`owner '${id}' is not an active user`);
 }
@@ -263,8 +300,8 @@ async function update(env: Env, a: Actor, table: Table, id: number, v: In) {
 }
 
 // Auditor agents see masked contact details.
-const maskDeal = (a: Actor, d: any) => (a.channel === 'mcp_agent' && a.role === 'auditor' ? { ...d, contact_email: maskEmail(d.contact_email) } : d);
-const maskContact = (a: Actor, c: any) => (a.channel === 'mcp_agent' && a.role === 'auditor' ? { ...c, email: maskEmail(c.email), phone: maskPhone(c.phone) } : c);
+const maskDeal = (a: Actor, d: any) => (a.channel !== 'web_ui' && a.role === 'auditor' ? { ...d, contact_email: maskEmail(d.contact_email) } : d);
+const maskContact = (a: Actor, c: any) => (a.channel !== 'web_ui' && a.role === 'auditor' ? { ...c, email: maskEmail(c.email), phone: maskPhone(c.phone) } : c);
 
 /* ------------------------------------------------------------------ contacts */
 
@@ -276,6 +313,7 @@ export async function listContacts(env: Env, a: Actor, f: In = {}): Promise<R> {
   const err = await gate(env, a, 'contacts:read', `list contacts${f.query ? ` matching "${String(f.query).slice(0, 60)}"` : ''}`); if (err) return denied(err);
   const c: string[] = [], b: any[] = [];
   if (a.role === 'contractor') c.push('is_public=1');
+  scopeWhere(a, 'contacts', c, b);
   if (f.query) { const l = like(f.query); c.push("(name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR account LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR job_title LIKE ? ESCAPE '\\')"); b.push(l, l, l, l, l); }
   if (f.status) { c.push('status=?'); b.push(f.status); }
   if (f.account) { c.push('account=? COLLATE NOCASE'); b.push(f.account); }
@@ -292,7 +330,7 @@ export async function getContact(env: Env, a: Actor, id: number): Promise<R> {
   const deals = await rel<any>('deals:read', 'deals', 'SELECT * FROM deals WHERE contact_id=? ORDER BY id', id);
   const tasks = await rel<any>('tasks:read', 'tasks', 'SELECT * FROM tasks WHERE contact_id=? ORDER BY done, due_date, id', id);
   const notes = await rel<any>('notes:read', 'notes', `SELECT * FROM notes WHERE contact_id=? ${can(a, 'notes:read_confidential') ? '' : 'AND confidential=0'} ORDER BY id DESC`, id);
-  return ok({ contact: maskContact(a, c), deals: deals?.map((d) => maskDeal(a, d)), tasks, notes, ...(hidden.length ? { not_included_because_of_permissions: hidden } : {}) });
+  return ok({ contact: maskContact(a, c), deals: deals?.filter((d) => visible(a, 'deals', d)).map((d) => maskDeal(a, d)), tasks, notes, ...(hidden.length ? { not_included_because_of_permissions: hidden } : {}) });
 }
 // Read-style guard: only the role/scope check, no row ownership.
 async function guardRead(env: Env, a: Actor, action: Action, t: Table, id: number, detail: string): Promise<{ row: any } | { err: R<never> }> {
@@ -306,6 +344,7 @@ async function createContactRow(env: Env, a: Actor, c: In): Promise<R> {
     const dup = await env.CRM_DB.prepare('SELECT * FROM contacts WHERE email=? COLLATE NOCASE').bind(p.v.email).first<any>();
     if (dup) return invalid(`a contact with this email already exists${visible(a, 'contacts', dup) && can(a, 'contacts:read') ? ` (id ${dup.id}, ${dup.name})` : ''}`);
   }
+  const e = await outOfScope(env, a, 'contacts:create', { account: p.v.account }, `create contact in account '${p.v.account ?? ''}'`); if (e) return denied(e);
   const row = await insert(env, a, 'contacts', { status: 'Lead', is_public: 0, ...p.v }, { owner_id: owner ?? a.userId });
   return ok(maskContact(a, row));
 }
@@ -332,6 +371,7 @@ export async function updateContact(env: Env, a: Actor, id: number, b: In): Prom
     const dup = await env.CRM_DB.prepare('SELECT id FROM contacts WHERE email=? COLLATE NOCASE AND id<>?').bind(p.v.email, id).first<any>();
     if (dup) return invalid(`another contact already uses this email (id ${dup.id})`);
   }
+  const e = await outOfScope(env, a, 'contacts:update', { account: p.v.account ?? g.row.account }, `move contact ${id} to another account`); if (e) return denied(e);
   const changed = changedKeys(g.row, p.v);
   if (!changed.length) return ok({ ...maskContact(a, g.row), unchanged: true });
   return ok(maskContact(a, await update(env, a, 'contacts', id, Object.fromEntries(changed.map((k) => [k, p.v[k]])))));
@@ -356,6 +396,7 @@ export async function listDeals(env: Env, a: Actor, f: In = {}): Promise<R> {
   await init(env);
   const err = await gate(env, a, 'deals:read', `list deals${f.query ? ` matching "${String(f.query).slice(0, 60)}"` : ''}`); if (err) return denied(err);
   const c: string[] = [], b: any[] = [];
+  scopeWhere(a, 'deals', c, b);
   if (f.query) { const l = like(f.query); c.push("(name LIKE ? ESCAPE '\\' OR account LIKE ? ESCAPE '\\' OR contact_email LIKE ? ESCAPE '\\')"); b.push(l, l, l); }
   if (f.stage) { c.push('stage=?'); b.push(f.stage); }
   if (f.open === true) c.push("stage NOT LIKE 'Closed%'");
@@ -387,6 +428,7 @@ export async function createDeal(env: Env, a: Actor, b: In): Promise<R> {
     if (p.v.contact_email === undefined) p.v.contact_email = c.email;
     if (p.v.account === undefined) p.v.account = c.account;
   }
+  const e = await outOfScope(env, a, 'deals:create', { account: p.v.account, stage: p.v.stage ?? 'Prospecting' }, `create deal in account '${p.v.account ?? ''}'`); if (e) return denied(e);
   const row = await insert(env, a, 'deals', { account: '', amount: 0, stage: 'Prospecting', contact_email: '', ...p.v }, { owner_id: owner ?? a.userId, contact_id: cid ?? null });
   return ok(maskDeal(a, row));
 }
@@ -401,6 +443,7 @@ export async function updateDeal(env: Env, a: Actor, id: number, b: In, detail?:
     if (cid && b.contact_email === undefined) p.v.contact_email = (await env.CRM_DB.prepare('SELECT email FROM contacts WHERE id=?').bind(cid).first<any>())!.email;
   }
   if (p.v.stage && p.v.stage !== g.row.stage && p.v.stage.startsWith('Closed') && b.close_date === undefined) p.v.close_date = today();
+  const e = await outOfScope(env, a, 'deals:update', { account: p.v.account ?? g.row.account, stage: p.v.stage ?? g.row.stage }, `move deal ${id} out of scope`); if (e) return denied(e);
   const changed = changedKeys(g.row, p.v);
   if (!changed.length) return ok({ ...maskDeal(a, g.row), unchanged: true });
   return ok(maskDeal(a, await update(env, a, 'deals', id, Object.fromEntries(changed.map((k) => [k, p.v[k]])))));
@@ -536,12 +579,12 @@ export async function summary(env: Env, a: Actor): Promise<R> {
   if (!Object.values(parts).some(Boolean)) return denied((await gate(env, a, 'deals:read', 'crm summary'))!);
   await log(env, a, 'summary', true, 'crm summary');
   const db = env.CRM_DB, out: In = { as_of: today() };
-  if (parts.deals) out.pipeline = pipelineStats((await db.prepare('SELECT * FROM deals').all<any>()).results);
+  if (parts.deals) out.pipeline = pipelineStats((await db.prepare('SELECT * FROM deals').all<any>()).results.filter((d) => visible(a, 'deals', d)));
   if (parts.tasks) {
     const t = (await db.prepare('SELECT * FROM tasks WHERE done=0').all<any>()).results;
     out.tasks = { open: t.length, overdue: t.filter((x) => x.due_date && x.due_date < today()).length, due_today: t.filter((x) => x.due_date === today()).length, mine_open: t.filter((x) => x.owner_id === a.userId).length };
   }
-  if (parts.contacts) out.contacts = { total: (await db.prepare(a.role === 'contractor' ? 'SELECT COUNT(*) n FROM contacts WHERE is_public=1' : 'SELECT COUNT(*) n FROM contacts').first<{ n: number }>())!.n };
+  if (parts.contacts) out.contacts = { total: (await db.prepare('SELECT * FROM contacts').all<any>()).results.filter((x) => visible(a, 'contacts', x)).length };
   return ok(out);
 }
 
@@ -557,6 +600,23 @@ export async function exportCsv(env: Env, a: Actor, kind: string): Promise<R<{ n
   const err = await gate(env, a, s.action, `export ${kind} as CSV`); if (err) return denied(err);
   const rows = (await env.CRM_DB.prepare(s.sql).all<any>()).results;
   return ok({ name: `${kind}-${today()}.csv`, csv: [s.cols.join(','), ...rows.map((r) => s.cols.map((c) => csvCell(r[c])).join(','))].join('\r\n') + '\r\n' });
+}
+
+/* ------------------------------------------------------------------ audit query */
+
+// Filtered activity for the Activity tab. Admins see every principal; everyone else sees their own rows.
+// Query: channel=web_ui|mcp_agent|mcp_system, agent=<system agent id>, denied=1, limit (default 100, at most 500).
+export async function auditList(env: Env, a: Actor, qs: URLSearchParams) {
+  await init(env);
+  const where: string[] = [], bind: unknown[] = [];
+  if (a.role !== 'admin') { where.push('user_id=?'); bind.push(a.userId); }
+  const channel = qs.get('channel');
+  if (channel && ['web_ui', 'mcp_agent', 'mcp_system'].includes(channel)) { where.push('channel=?'); bind.push(channel); }
+  const agent = qs.get('agent');
+  if (agent) { where.push('agent_id=?'); bind.push(agent); }
+  if (qs.get('denied') === '1') where.push('allowed=0');
+  const limit = Math.min(500, Math.max(1, Number(qs.get('limit')) || 100));
+  return (await env.CRM_DB.prepare(`SELECT * FROM audit ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).bind(...bind, limit).all<any>()).results;
 }
 
 /* ------------------------------------------------------------------ web UI snapshot */

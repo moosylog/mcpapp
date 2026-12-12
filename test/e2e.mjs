@@ -2,7 +2,7 @@
 // Needs the default demo passwords (demo1234). Run it against a fresh local database; it changes data.
 import { createHash, randomBytes } from 'node:crypto';
 
-const BASE = process.env.BASE || 'http://127.0.0.1:8787';
+const BASE = process.env.BASE || 'http://localhost:8787';
 let passed = 0, failed = 0;
 const check = (name, cond, extra = '') => { cond ? passed++ : failed++; console.log(`${cond ? '  ok  ' : ' FAIL '} ${name}${cond ? '' : '  ' + extra}`); };
 const section = (t) => console.log(`\n${t}`);

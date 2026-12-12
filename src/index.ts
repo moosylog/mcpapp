@@ -3,10 +3,11 @@ import { createMcpHandler } from 'agents/mcp';
 import UI from './ui.html';
 import CLIENT from './client.html';
 import {
-  Env, R, addNote, createContact, createDeal, createTask, deleteContact, deleteDeal, deleteNote, deleteTask, exportCsv, importContacts, reset, state,
+  Env, R, addNote, auditList, createContact, createDeal, createTask, deleteContact, deleteDeal, deleteNote, deleteTask, exportCsv, importContacts, reset, state,
   updateContact, updateDeal, updateStage, updateTask,
 } from './crm';
-import { MCP_ERR, buildServer, Props } from './mcp';
+import { MCP_ERR, buildServer, Props, SystemProps } from './mcp';
+import { createAgent, listAgents, loadSystemActor, manageAgent, patchMetadata, resolveSystemToken, revokeCredential, rotateSecret, systemToken, updateAgent } from './agents';
 import { handleAuth } from './oauth';
 import { currentSid, loadActor, random, sessionUser } from './auth';
 import { access, changePassword, deleteUser, revoke, saveProfile, saveRole, saveUser } from './admin';
@@ -21,7 +22,7 @@ const reply = (r: R | { ok: boolean; error?: string }) => {
 };
 const n = (v: unknown) => Number(v);
 
-async function api(request: Request, env: Env, path: string): Promise<Response> {
+async function api(request: Request, env: Env, path: string, query: URLSearchParams): Promise<Response> {
   const userId = await sessionUser(request, env);
   const a = userId ? await loadActor(env, userId, 'web_ui') : null;
   if (!a) return json({ ok: false, error: 'sign in required' }, 401);
@@ -31,6 +32,8 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
   if (!isPost) {
     if (path === '/api/access') return json(await access(env, a));
     if (path === '/api/state') return json(await state(env, a));
+    if (path === '/api/audit') return json({ ok: true, data: await auditList(env, a, query) });
+    if (path === '/api/admin/agents') return a.role === 'admin' ? json({ ok: true, data: await listAgents(env) }) : json({ ok: false, error: 'admin only' }, 403);
     const m = path.match(/^\/api\/export\/(contacts|deals|tasks)\.csv$/);
     if (m) {
       const r = await exportCsv(env, a, m[1]);
@@ -49,6 +52,11 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
     // admin
     case '/api/admin/user': return reply(await saveUser(env, a, b));
     case '/api/admin/user/delete': return reply(await deleteUser(env, a, b));
+    case '/api/admin/agent': return reply(await manageAgent(env, a, b));
+    case '/api/admin/agent/create': return reply(await createAgent(env, a, b));
+    case '/api/admin/agent/update': return reply(await updateAgent(env, a, b));
+    case '/api/admin/agent/credential/revoke': return reply(await revokeCredential(env, a, b));
+    case '/api/admin/agent/secret': return reply(await rotateSecret(env, a, b));
     case '/api/admin/role': return reply(await saveRole(env, a, b));
     case '/api/reset': if (a.role !== 'admin') return json({ ok: false, error: 'admin only' }, 403); await reset(env); return json({ ok: true, data: 'reset' });
     // contacts
@@ -78,7 +86,7 @@ const defaultHandler = {
     const { pathname } = new URL(request.url);
     if (['/authorize', '/login', '/logout'].includes(pathname)) return handleAuth(request, env);
     if (pathname.startsWith('/api/')) {
-      try { return await api(request, env, pathname); }
+      try { return await api(request, env, pathname, new URL(request.url).searchParams); }
       catch (e) { console.error('api error', pathname, e); return json({ ok: false, error: 'Something went wrong on the server. Try again.' }, 500); }
     }
     // Public page: it holds no data and gets access only through OAuth.
@@ -96,8 +104,19 @@ const defaultHandler = {
 
 const apiHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const props = (ctx as any).props as Props;
-    const actor = await loadActor(env, props.userId, 'mcp_agent', props.scopes);
+    const props = (ctx as any).props as Props | SystemProps;
+    let actor;
+    if ('kind' in props) {
+      // Checked on every request, so disabling an agent or replacing its secret takes effect on a live token.
+      actor = await loadSystemActor(env, props);
+      if (!actor) {
+        const res = json({ error: 'invalid_token', error_description: `${MCP_ERR}agent or credential is disabled, expired or revoked` }, 401);
+        res.headers.set('www-authenticate', `Bearer error="invalid_token", resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource/mcp"`);
+        res.headers.set('access-control-allow-origin', request.headers.get('Origin') ?? '*');
+        res.headers.set('access-control-expose-headers', 'WWW-Authenticate');
+        return res;
+      }
+    } else actor = await loadActor(env, props.userId, 'mcp_agent', props.scopes);
     if (!actor) return json({ error: 'access_denied', error_description: `${MCP_ERR}account disabled` }, 403);
     return createMcpHandler(buildServer(env, actor), { route: '/mcp' })(request, env, ctx);
   },
@@ -118,6 +137,7 @@ const providerFor = (origin: string) => {
       clientRegistrationEndpoint: '/register',
       scopesSupported: ALL_SCOPES,
       resourceMetadata: { resource: `${origin}/mcp` },
+      resolveExternalToken: resolveSystemToken as any, // system agent tokens; everything else the library issued itself
     });
     providers.set(origin, p);
   }
@@ -156,7 +176,9 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url), machine = machinePath(url.pathname);
     try {
-      const res = await providerFor(url.origin).fetch(request, env, ctx);
+      // The OAuth library has no client credentials grant, so that one is handled here.
+      let res = (url.pathname === '/token' ? await systemToken(request, env) : null) ?? await providerFor(url.origin).fetch(request, env, ctx);
+      if (url.pathname.startsWith('/.well-known/oauth-authorization-server')) res = await patchMetadata(res);
       return machine ? await branded(res) : res;
     } catch (e) {
       // Without this, an exception becomes Cloudflare's generic Error 1101 page.

@@ -6,7 +6,7 @@ The web app, REST API, OAuth 2.1 server and `/mcp` endpoint share one D1 databas
 
 ## What you can do
 
-**In the web app** (`/`): a *Today* dashboard, a drag-and-drop *Pipeline* board (or list), *Contacts* with search, filters, sorting, CSV import and export, and *Tasks* grouped by due date. Open any contact or deal to edit it, see its tasks, and keep a notes timeline. Everything can be created, edited and deleted (with a confirmation), subject to your permissions. *Activity* shows what you and your agents did, including refused requests. *Agents* shows connected agents, and *Admin* (admins only) manages users and roles.
+**In the web app** (`/`): a *Today* dashboard, a drag-and-drop *Pipeline* board (or list), *Contacts* with search, filters, sorting, CSV import and export, and *Tasks* grouped by due date. Open any contact or deal to edit it, see its tasks, and keep a notes timeline. Everything can be created, edited and deleted (with a confirmation), subject to your permissions. *Activity* shows what you and your agents did, including refused requests. *Agents* shows connected agents, *System agents* (admins only) manages service identities that sign in with a client secret, and *Admin* (admins only) manages users and roles.
 
 **Through MCP** (`/mcp`): 24 tools covering the same operations, plus three prompts.
 
@@ -114,10 +114,12 @@ Open `/client`, click **Sign in**, approve scopes, and call any tool from a form
 npx wrangler dev --local          # in one terminal
 npm run typecheck
 npm run test:e2e                  # REST API, permissions, accounts, OAuth and every MCP tool
+npm run test:agents               # system agents: token endpoint, scopes, data scope, audit
+npm run test:agent-admin          # the admin APIs behind the System agents tab
 npm run test:ui                   # real browser (needs: pip install playwright && playwright install chromium)
 ```
 
-Both suites change data, so run them against a fresh local database (delete `.wrangler/state` first).
+All suites change data, so run them against a fresh local database (delete `.wrangler/state` first). Open the app as `http://localhost:8787`, not `127.0.0.1`, or the consent step fails on a resource mismatch.
 
 ## Layout
 
@@ -130,11 +132,53 @@ src/
   oauth.ts    Sign-in and consent pages
   auth.ts     Passwords, sessions, lockout, live permission loading
   admin.ts    Users, roles, agent grants, self-service account
+  agents.ts   System agents: token endpoint, per-request checks, admin API
   ui.html     The web app (one file, no build step)
   client.html Test client for the MCP server
-test/         e2e.mjs (API and MCP) and ui.py (browser)
+test/         e2e.mjs (API and MCP), agents.mjs, agent-admin.mjs and ui.py (browser)
 ```
 
 ## Not for production
 
 This is a demo: no MFA or IP rate limiting, and client registration is open. Do not point it at real data.
+
+## System agents (service principals)
+
+A system agent signs in as itself with the OAuth client credentials grant (`client_secret_basic`). It gets a 10-minute token and no refresh token.
+
+| Agent | Role | Grants | Data scope |
+|---|---|---|---|
+| `pipeline-bot` | sales_rep | deals read, deals write (all deal fields, including stage) | Acme Corp, Globex, Initech |
+| `enrichment-agent` | sales_rep | contacts read and create | none |
+| `report-agent` | auditor | deals read (masked emails) | none |
+| `disabled-bot`, `expired-bot` | auditor | for failure demos | none |
+
+Agents have no secret until an admin creates one. Admins manage them on the **System agents** tab:
+
+- **New system agent**: client ID (unique, cannot be changed), display name, owner (a CRM user), purpose, role, permissions, data scope (accounts and stages) and an optional expiry date. The permissions offered are limited to what the chosen role may delegate, and delete and confidential-notes permissions are never offered. Creating an agent also creates its first secret.
+- **Secrets**: the secret is shown once, with a copy button and a ready-made `curl` line, and is removed from the page when the dialog closes. Only a SHA-256 hash is stored. *Generate new secret* replaces the old ones at once, or keeps the previous one working while you switch over (tick the box), and each secret can be revoked on its own.
+- **Edit**: role, permissions, data scope, owner, purpose and expiry apply on the agent's next call, even with a token it already holds. A token keeps the scopes it was issued with, so widening an agent's permissions needs a new token.
+- **Disable / Enable**: a disabled agent cannot sign in and its live tokens stop working.
+- **Activity**: opens the audit trail filtered to that agent. The Activity tab also filters by channel (you, user agents, system agents, denied). Records last changed by a system agent are marked with an orange square and say so in the panel.
+- The list shows status (active, disabled, expired, no secret yet, secret expired), owner, effective permissions, data scope and when the agent last got a token.
+
+The same actions are available as JSON for scripts (admin session cookie, same-origin `POST`):
+
+| Request | Body |
+|---|---|
+| `GET /api/admin/agents` | list agents with their credentials (never a secret) |
+| `POST /api/admin/agent/create` | `{ id, owner, role, scopes, name?, purpose?, dataScope?, expires?, days?, secret? }` (`secret: false` skips the first secret) |
+| `POST /api/admin/agent/update` | `{ id, name?, owner?, purpose?, role?, scopes?, dataScope?, expires? }` (`expires: null` removes the expiry) |
+| `POST /api/admin/agent` | `{ id, active }` |
+| `POST /api/admin/agent/secret` | `{ id, replace?, days? }` (default 90 days; `days: 0` makes an already expired secret for demos) |
+| `POST /api/admin/agent/credential/revoke` | `{ id, credentialId }` |
+| `GET /api/audit` | `?channel=web_ui\|mcp_agent\|mcp_system&agent=<id>&denied=1&limit=<=500` (non-admins see only their own rows) |
+
+Get a token:
+
+```sh
+curl -u pipeline-bot:$SECRET https://<your-worker>/token -d grant_type=client_credentials -d resource=https://<your-worker>/mcp
+```
+
+Rules: role permissions ∩ the role's agent ceiling ∩ the agent's grants, never delete or confidential notes, limited by the data scope. An agent with a data scope cannot use tasks or notes. "Reset demo data" puts the five demo agents back to their starting setup, and keeps every agent an admin created and all secrets.
+

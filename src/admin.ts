@@ -1,5 +1,6 @@
 import type { Env } from './crm';
 import { BREAK_GLASS_ID, User, endSessions, getUser, hashPassword, verifyPassword } from './auth';
+import { listAgents } from './agents';
 import { ALL_ACTIONS, ALL_SCOPES, Actor, GROUPS, ROLES, SCOPE, SCOPE_LABEL } from './policy';
 
 type Result = { ok: boolean; error?: string; [k: string]: unknown };
@@ -24,7 +25,8 @@ export async function access(env: Env, a: Actor) {
   for (const t of ['contacts', 'deals', 'tasks'])
     for (const r of (await db.prepare(`SELECT owner_id id, COUNT(*) n FROM ${t} GROUP BY owner_id`).all<{ id: string; n: number }>()).results) (owned[r.id] ??= {})[t] = r.n;
   const grants = (await Promise.all(users.map((u) => grantsOf(env, u.id)))).flat();
-  return { grants, users: users.map((u) => ({ ...u, owned: owned[u.id] ?? {}, fixed: u.id === BREAK_GLASS_ID })), roles, actions, groups: GROUPS };
+  const accounts = (await db.prepare("SELECT DISTINCT account FROM deals WHERE account<>'' UNION SELECT DISTINCT account FROM contacts WHERE account<>'' ORDER BY 1").all<{ account: string }>()).results.map((r) => r.account);
+  return { grants, users: users.map((u) => ({ ...u, owned: owned[u.id] ?? {}, fixed: u.id === BREAK_GLASS_ID })), roles, actions, groups: GROUPS, agents: await listAgents(env), accounts };
 }
 export async function revoke(env: Env, a: Actor, userId: string, grantId: string): Promise<Result> {
   if (userId !== a.userId && a.role !== 'admin') return fail('admin only');
