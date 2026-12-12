@@ -1,5 +1,6 @@
 // System agent checks against a running Worker:  npx wrangler dev --local   then   npm run test:agents
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 const BASE = process.env.BASE || 'http://localhost:8787';
 let passed = 0, failed = 0;
 const check = (name, cond, extra) => { cond ? passed++ : failed++; console.log(`${cond ? '  ok  ' : ' FAIL '} ${name}${cond ? '' : '  ' + JSON.stringify(extra ?? '').slice(0, 300)}`); };
@@ -84,6 +85,23 @@ await api('/api/admin/agent', { id: 'pipeline-bot', active: false });
 check('disabling stops a live token', (await client(t.access_token).rpc('tools/list')).status === 401);
 await api('/api/admin/agent', { id: 'pipeline-bot', active: true });
 check('a made-up system token is rejected', (await client('crms_' + 'a'.repeat(64)).rpc('tools/list')).status === 401);
+
+// Expiry and audience cannot be produced through the API, so write token records straight into the local KV.
+if (/^http:\/\/localhost[:/]/.test(BASE + '/')) {
+  const cred = (await api('/api/admin/agent/secret', { id: 'pipeline-bot' })).data.credentialId;
+  const seeded = async (record) => {
+    const tok = 'crms_' + randomBytes(32).toString('hex');
+    const value = JSON.stringify({ kind: 'system', agentId: 'pipeline-bot', scopes: ['crm:deals.read'], credentialId: cred, tokenId: 'seeded', resource: BASE + '/mcp', expires: Date.now() + 600_000, ...record });
+    execFileSync('npx', ['wrangler', 'kv', 'key', 'put', '--local', '--binding', 'OAUTH_KV', 'systoken:' + createHash('sha256').update(tok).digest('hex'), value], { stdio: 'ignore' });
+    return (await client(tok).rpc('tools/list')).status;
+  };
+  const control = await seeded({});
+  check('control: a seeded token record is accepted', control === 200, control);
+  const old = await seeded({ expires: Date.now() - 1000 });
+  check('an expired token is rejected', old === 401, old);
+  const aud = await seeded({ resource: 'https://other.example/mcp' });
+  check('a token for another audience is rejected', aud === 401, aud);
+} else console.log(' skip  expired token and wrong audience (need the local KV)');
 
 const audit = (await api('/api/state')).audit;
 const row = audit.find((x) => x.agent_id === 'pipeline-bot' && x.action === 'deals:update' && !x.allowed);

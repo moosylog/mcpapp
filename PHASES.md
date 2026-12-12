@@ -7,8 +7,8 @@ Design: "System agents for the CRM demo and MCPlay" (Dec 12, 2026). Upload it ag
 | 0 | Spike: how to issue client-credentials tokens | Done |
 | 1 | CRM server | Done |
 | 2 | CRM admin UI | Done |
-| 3 | MCPlay client credentials mode | Next (needs the MCPlay repo) |
-| 4 | Demo script and negative checks | Not started |
+| 3 | MCPlay client credentials mode | Done |
+| 4 | Demo script and negative checks | Script and tests written; MCPlay run-through pending |
 | 5 | Stretch: JWT mode, API key, token exchange, approvals, rate limits | Not started |
 
 ## Phase 0 result
@@ -45,6 +45,11 @@ Design: "System agents for the CRM demo and MCPlay" (Dec 12, 2026). Upload it ag
 ## Notes for phase 3
 The token endpoint answers CORS. Scopes: `crm:deals.read crm:deals.write` for pipeline-bot. A revoked or disabled agent gets 401 `invalid_token` on `/mcp`.
 
+## Phase 4: what exists
+- README "Demo script" has a system agents section (five steps).
+- `test/agents.mjs` also checks an expired token and a wrong audience, by writing token records into the local KV (skipped when `BASE` is not localhost).
+- Left: run the script in MCPlay against the deployed CRM.
+
 ## Testing
-`npx wrangler dev --local`, then on a fresh database `npm run test:e2e` (156 checks), `npm run test:agents` (31), `npm run test:agent-admin` (62) and `BASE=http://localhost:8787 npm run test:ui` (62 steps; needs Playwright). Use `localhost`, not `127.0.0.1`, or the consent step fails on a resource mismatch.
+`npx wrangler dev --local`, then on a fresh database `npm run test:e2e` (156 checks), `npm run test:agents` (34), `npm run test:agent-admin` (62) and `BASE=http://localhost:8787 npm run test:ui` (62 steps; needs Playwright). Use `localhost`, not `127.0.0.1`, or the consent step fails on a resource mismatch.
 Dependencies are pinned to "latest" with no lockfile, so a later install may behave differently.

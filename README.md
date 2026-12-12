@@ -108,6 +108,16 @@ Open `/client`, click **Sign in**, approve scopes, and call any tool from a form
 5. Disconnect Bob's agent on the Agents tab; the client has to authorize again.
 6. Try to connect as `evan`: agents are blocked.
 
+### System agents
+
+Before you start: as `alice`, open **System agents** → `pipeline-bot` → **Secrets** → **Generate new secret** and copy it. It is shown once.
+
+1. **Delegated agent.** In MCPlay, connect to the CRM as `bob`. You sign in on the CRM page and type no credential into MCPlay.
+2. **System agent.** Connect as `pipeline-bot` and paste the secret. Expect a 10-minute token, no refresh token, and only deal tools. `list_deals` returns only Acme Corp, Globex and Initech.
+3. **Wrong secret.** Enter a changed secret. Expect `invalid_client` (HTTP 401) in the debugger, and no secret in the logs.
+4. **Rotation.** Generate a new secret, leaving *Keep the previous secret working* unticked. The next call with the old token gets 401 `invalid_token`, and the old secret gets `invalid_client`. Enter the new secret to reconnect.
+5. **Compare.** Run the same calls in the Compare view as `bob` and as `pipeline-bot`. Then open **Activity** in the CRM and filter by user agents and system agents.
+
 ## Tests
 
 ```bash
