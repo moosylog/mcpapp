@@ -1,5 +1,5 @@
-import type { Env } from './crm';
-import { BREAK_GLASS_ID, User, endSessions, getUser, hashPassword, verifyPassword } from './auth';
+import { log, type Env } from './crm';
+import { BREAK_GLASS_ID, SESSION_TTL, SessionMeta, User, endSession, endSessions, getUser, hashPassword, verifyPassword } from './auth';
 import { listAgents } from './agents';
 import { ALL_ACTIONS, ALL_SCOPES, Actor, GROUPS, ROLES, SCOPE, SCOPE_LABEL } from './policy';
 
@@ -8,7 +8,7 @@ const fail = (error: string): Result => ({ ok: false, error });
 // The break-glass account is fixed. These come back as 403 so the UI and API clients see a refusal, not a bad request.
 const fixed = (what: string): Result => ({ ok: false, error: `'${BREAK_GLASS_ID}' is the break-glass account: ${what}`, code: 'denied' });
 const grantsOf = async (env: Env, userId: string) =>
-  (await env.OAUTH_PROVIDER.listUserGrants(userId)).items.map((g: any) => ({ id: g.id, userId, client: g.metadata?.client ?? g.clientId, scopes: g.scope, created: g.createdAt }));
+  (await env.OAUTH_PROVIDER.listUserGrants(userId)).items.map((g: any) => ({ id: g.id, userId, client: g.metadata?.client ?? g.clientId, scopes: g.scope, created: g.createdAt, expires: g.expiresAt }));
 
 export async function revokeAll(env: Env, userId: string) {
   for (const g of await grantsOf(env, userId)) await env.OAUTH_PROVIDER.revokeGrant(g.id, userId);
@@ -105,5 +105,63 @@ export async function changePassword(env: Env, a: Actor, b: any, sid?: string): 
   if (!(await verifyPassword(env, u ?? null, String(b.current ?? '')))) return fail('current password is wrong');
   await env.CRM_DB.prepare('UPDATE users SET pw=?, fails=0, locked_until=0 WHERE id=?').bind(await hashPassword(next), a.userId).run();
   await endSessions(env, a.userId, sid); await revokeAll(env, a.userId);
+  return { ok: true };
+}
+
+// ---- Connections: everything that is, or could be, connected right now ----
+const browserName = (ua = '') => {
+  const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ua ? 'Browser' : 'Unknown browser';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${b} on ${os}` : b;
+};
+const listAll = async (kv: KVNamespace, prefix: string) => {
+  const out: any[] = []; let cursor: string | undefined;
+  for (let i = 0; i < 10; i++) { const r: any = await kv.list({ prefix, cursor, limit: 1000 }); out.push(...r.keys); if (r.list_complete) break; cursor = r.cursor; }
+  return out;
+};
+const tsMs = (ts?: string | null) => { if (!ts) return null; const t = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(ts) ? ts : ts.replace(' ', 'T') + 'Z'); return Number.isNaN(t) ? null : t; };
+const newest = (...v: (number | null | undefined)[]) => { const l = v.filter((x): x is number => !!x); return l.length ? Math.max(...l) : null; };
+const OFF: Record<string, string> = { disabled: 'Disabled', expired: 'Expired', no_secret: 'No secret yet', secret_expired: 'Secret expired' };
+
+// Web sessions, user agents (delegated grants) and system agents in one list. Times are in ms.
+export async function connections(env: Env, currentSid?: string) {
+  const db = env.CRM_DB, kv = env.OAUTH_KV, now = Date.now();
+  const users = (await db.prepare('SELECT id,name FROM users').all<{ id: string; name: string }>()).results;
+  const who = (id: string) => users.find((u) => u.id === id)?.name ?? id;
+  const last = async (channel: string, col: 'user_id' | 'agent_id') => {
+    const m = new Map<string, number>();
+    for (const r of (await db.prepare(`SELECT ${col} k, MAX(ts) t FROM audit WHERE channel=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(channel).all<{ k: string; t: string }>()).results) m.set(r.k, tsMs(r.t) ?? 0);
+    return m;
+  };
+  const [lastWeb, lastObo, lastSys, sessions, sysConn, agents] = await Promise.all([last('web_ui', 'user_id'), last('mcp_agent', 'user_id'), last('mcp_system', 'agent_id'), listAll(kv, 'usess:'), listAll(kv, 'sysconn:'), listAgents(env)]);
+  const items: any[] = [];
+  for (const k of sessions) {
+    const [, userId, sid] = k.name.split(':'), m = k.metadata as SessionMeta | null, exp = (k.expiration ?? 0) * 1000;
+    if (!userId || !sid || exp <= now) continue;
+    const since = m?.c ?? exp - SESSION_TTL * 1000, seen = m?.s ?? lastWeb.get(userId) ?? since;
+    items.push({ type: 'web', id: sid, userId, who: who(userId), detail: [browserName(m?.ua), m?.ip].filter(Boolean).join(' · '), since, expires: exp, lastActive: seen, status: now - seen < 300000 ? 'active' : 'idle', current: sid === currentSid });
+  }
+  const obo = await Promise.all(users.map(async (u) => {
+    const gs = (await env.OAUTH_PROVIDER.listUserGrants(u.id)).items as any[];
+    return Promise.all(gs.map(async (g) => {
+      const live = (await listAll(kv, `token:${u.id}:${g.id}:`)).map((k) => (k.expiration ?? 0) * 1000).filter((e) => e > now);
+      return { type: 'delegated', id: g.id, userId: u.id, who: u.name, detail: `${g.metadata?.client ?? g.clientId} · ${g.scope.length} permission${g.scope.length === 1 ? '' : 's'}`, since: g.createdAt * 1000, expires: g.expiresAt ? g.expiresAt * 1000 : null, tokenExpires: live.length ? Math.max(...live) : null, lastActive: lastObo.get(u.id) ?? null, status: live.length ? 'active' : 'idle' };
+    }));
+  }));
+  items.push(...obo.flat());
+  for (const g of agents as any[]) {
+    const toks = sysConn.filter((k) => k.name.split(':')[1] === g.id && (k.expiration ?? 0) * 1000 > now);
+    const issued = toks.map((k) => (k.metadata as any)?.issued).filter(Boolean) as number[];
+    items.push({ type: 'system', id: g.id, userId: g.owner, who: g.name, detail: `${g.id} · owner ${who(g.owner)} · ${String(g.role).replace('_', ' ')}`, since: issued.length ? Math.min(...issued) : null, expires: toks.length ? Math.max(...toks.map((k) => k.expiration * 1000)) : null, lastActive: newest(tsMs(g.lastUsedAt), lastSys.get(g.id)), status: toks.length ? 'active' : g.status === 'active' ? 'idle' : 'off', statusLabel: OFF[g.status] ?? '' });
+  }
+  return { now, items };
+}
+export async function endWebSession(env: Env, a: Actor, b: any, currentSid?: string): Promise<Result> {
+  if (a.role !== 'admin') return fail('admin only');
+  const userId = String(b.userId ?? ''), sid = String(b.id ?? '');
+  if (!/^[a-f0-9]+$/.test(sid) || !/^[a-z0-9_]+$/.test(userId)) return fail('unknown session');
+  if (sid === currentSid) return fail('This is your own session. Use Sign out instead.');
+  await endSession(env, userId, sid);
+  await log(env, a, 'session:end', true, `ended a web session of ${userId}`);
   return { ok: true };
 }

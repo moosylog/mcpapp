@@ -44,10 +44,25 @@ const cookie = (req: Request) => req.headers.get('Cookie')?.match(/(?:^|;\s*)sid
 const setCookie = (req: Request, v: string, age: number) =>
   `sid=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}`;
 
+export const SESSION_TTL = 28800; // seconds
+export interface SessionMeta { c: number; s: number; ua: string; ip: string } // started, last seen, browser, address (ms)
 export async function sessionUser(req: Request, env: Env): Promise<string | null> {
   await init(env);
   const sid = cookie(req);
-  return sid ? env.OAUTH_KV.get(`session:${sid}`) : null;
+  if (!sid) return null;
+  const { value, metadata } = await env.OAUTH_KV.getWithMetadata<SessionMeta>(`session:${sid}`);
+  // "Last seen" is written at most every two minutes, keeping the original expiry, so monitoring costs almost no writes.
+  if (value && metadata && Date.now() - metadata.s > 120000) {
+    const expiration = Math.floor((metadata.c + SESSION_TTL * 1000) / 1000);
+    if (expiration > Date.now() / 1000 + 90) {
+      const m = { ...metadata, s: Date.now() };
+      try {
+        await env.OAUTH_KV.put(`session:${sid}`, value, { expiration, metadata: m });
+        await env.OAUTH_KV.put(`usess:${value}:${sid}`, '1', { expiration, metadata: m });
+      } catch { /* monitoring only: never block a request */ }
+    }
+  }
+  return value;
 }
 // Verifies a password and applies the lockout rule: five failures lock the account for 15 minutes.
 export async function verifyPassword(env: Env, u: User | null, password: string): Promise<boolean> {
@@ -62,10 +77,11 @@ export async function verifyPassword(env: Env, u: User | null, password: string)
   return true;
 }
 async function startSession(req: Request, env: Env, id: string) {
-  const sid = random();
-  await env.OAUTH_KV.put(`session:${sid}`, id, { expirationTtl: 28800 });
-  await env.OAUTH_KV.put(`usess:${id}:${sid}`, '1', { expirationTtl: 28800 });
-  return setCookie(req, sid, 28800);
+  const sid = random(), t = Date.now();
+  const metadata: SessionMeta = { c: t, s: t, ua: (req.headers.get('User-Agent') ?? '').slice(0, 200), ip: req.headers.get('CF-Connecting-IP') ?? '' };
+  await env.OAUTH_KV.put(`session:${sid}`, id, { expirationTtl: SESSION_TTL, metadata });
+  await env.OAUTH_KV.put(`usess:${id}:${sid}`, '1', { expirationTtl: SESSION_TTL, metadata });
+  return setCookie(req, sid, SESSION_TTL);
 }
 export async function login(req: Request, env: Env, id: string, password: string): Promise<string | null> {
   await init(env);
@@ -96,5 +112,9 @@ export async function endSessions(env: Env, userId: string, keep?: string) {
     await env.OAUTH_KV.delete(`session:${sid}`);
     await env.OAUTH_KV.delete(k.name);
   }
+}
+export async function endSession(env: Env, userId: string, sid: string) {
+  await env.OAUTH_KV.delete(`session:${sid}`);
+  await env.OAUTH_KV.delete(`usess:${userId}:${sid}`);
 }
 export const currentSid = cookie;

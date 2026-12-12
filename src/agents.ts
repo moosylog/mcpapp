@@ -85,6 +85,7 @@ export async function systemToken(req: Request, env: Env): Promise<Response | nu
   const token = PREFIX + random();
   const props: SystemProps = { kind: 'system', agentId: id, scopes, credentialId: c!.id, tokenId };
   await env.OAUTH_KV.put(`systoken:${await sha256(token)}`, JSON.stringify({ ...props, resource, expires: Date.now() + TTL * 1000 }), { expirationTtl: TTL });
+  await env.OAUTH_KV.put(`sysconn:${id}:${tokenId}`, '1', { expirationTtl: TTL, metadata: { issued: Date.now(), cred: c!.id } }); // lets Admin list live system connections
   await env.CRM_DB.prepare('UPDATE agents SET last_used_at=? WHERE id=?').bind(now(), id).run();
   await note(true, `token issued for ${scopes.join(' ')}`, scopes);
   return reply({ access_token: token, token_type: 'Bearer', expires_in: TTL, scope: scopes.join(' ') });

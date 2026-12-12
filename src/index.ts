@@ -10,7 +10,7 @@ import { MCP_ERR, buildServer, Props, SystemProps } from './mcp';
 import { createAgent, listAgents, loadSystemActor, manageAgent, patchMetadata, resolveSystemToken, revokeCredential, rotateSecret, systemToken, updateAgent } from './agents';
 import { handleAuth } from './oauth';
 import { currentSid, loadActor, random, sessionUser } from './auth';
-import { access, changePassword, deleteUser, revoke, saveProfile, saveRole, saveUser } from './admin';
+import { access, changePassword, deleteUser, revoke, saveProfile, saveRole, saveUser, connections, endWebSession } from './admin';
 import { ALL_SCOPES } from './policy';
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -33,6 +33,7 @@ async function api(request: Request, env: Env, path: string, query: URLSearchPar
     if (path === '/api/access') return json(await access(env, a));
     if (path === '/api/state') return json(await state(env, a));
     if (path === '/api/audit') return json({ ok: true, data: await auditList(env, a, query) });
+    if (path === '/api/admin/connections') return a.role === 'admin' ? json({ ok: true, data: await connections(env, currentSid(request)) }) : json({ ok: false, error: 'admin only' }, 403);
     if (path === '/api/admin/agents') return a.role === 'admin' ? json({ ok: true, data: await listAgents(env) }) : json({ ok: false, error: 'admin only' }, 403);
     const m = path.match(/^\/api\/export\/(contacts|deals|tasks)\.csv$/);
     if (m) {
@@ -50,6 +51,7 @@ async function api(request: Request, env: Env, path: string, query: URLSearchPar
     case '/api/me/password': return reply(await changePassword(env, a, b, currentSid(request)));
     case '/api/grants/revoke': return reply(await revoke(env, a, String(b.userId), String(b.grantId)));
     // admin
+    case '/api/admin/session/end': return reply(await endWebSession(env, a, b, currentSid(request)));
     case '/api/admin/user': return reply(await saveUser(env, a, b));
     case '/api/admin/user/delete': return reply(await deleteUser(env, a, b));
     case '/api/admin/agent': return reply(await manageAgent(env, a, b));

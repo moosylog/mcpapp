@@ -59,3 +59,9 @@ Dependencies are pinned to "latest" with no lockfile, so a later install may beh
 - Admin has four sections (`#admin/users`, `#admin/connections`, `#admin/system`, `#admin/activity`): Users (with role permissions), Connected agents (every person's agents, with Disconnect), System agents, Activity. Old `#system` and `#activity` links open the matching section for admins.
 - Every user: **My agents** (profile menu, `#agents`: server URL, own connected agents, permission table) and **Activity** (Today, See all, `#activity`).
 - The links to the MCP test client are gone from the app. `/client` still exists as a separate page.
+
+## Connections (Admin, Dec 2026)
+- `#admin/connections` lists every connection in one table: people in the app (web sessions), user agents (delegated OAuth grants) and system agents. Search, type and status filters, sort, live counts, refreshed every 15 s. API: `GET /api/admin/connections`.
+- What is known: web sessions have start, last seen (written at most every 2 min), browser, address and expiry (8 h, from KV metadata). User agents have grant created and expires (from the OAuth library) plus the live access token's expiry (KV `token:` keys, a library internal). System agents have token issue and expiry (`sysconn:` KV key per token, TTL 10 min) and last used.
+- Last activity for user agents is per person (latest audited action on the `mcp_agent` channel), not per grant. Sessions created before this change show no browser or last seen.
+- Admins can End session (`POST /api/admin/session/end`) or Disconnect a user agent. System agents are managed under System agents.
