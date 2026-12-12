@@ -189,7 +189,7 @@ with sync_playwright() as p:
     page.click('a.tab[href="#admin"]'); page.wait_for_selector('.seg')
     page.wait_for_selector('table tbody tr')
     shot('09-admin')
-    step('users table lists everyone with role, status and ownership', lambda: expect(page.locator('table').first.locator('tbody tr')).to_have_count(5))
+    step('users table lists everyone (the fixed break-glass account has no Edit button)', lambda: (expect(page.locator('table').first.locator('tbody tr')).to_have_count(6), expect(page.locator('tr:has-text("Break-glass admin") [data-act=edit-user]')).to_have_count(0)))
     def add_user():
         page.click('[data-act=add-user]'); page.fill('#f_id', 'zoe'); page.fill('#f_name', 'Zoe Park'); page.fill('#f_title', 'Account Exec'); page.select_option('#f_role', 'sales_rep'); page.fill('#f_password', 'zoe-initial-pw'); page.click('#formOk')
         expect(toast()).to_contain_text('User added'); expect(page.locator('table').first).to_contain_text('Zoe Park')

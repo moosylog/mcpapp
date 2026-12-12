@@ -49,9 +49,22 @@ export async function sessionUser(req: Request, env: Env): Promise<string | null
   const sid = cookie(req);
   return sid ? env.OAUTH_KV.get(`session:${sid}`) : null;
 }
+// Verifies a password and applies the lockout rule: five failures lock the account for 15 minutes.
+export async function verifyPassword(env: Env, u: User | null, password: string): Promise<boolean> {
+  const hash = await hashPassword(password, u?.pw.split(':')[0]); // hash even for unknown users
+  if (!u || !u.active || u.locked_until > Date.now()) return false;
+  if (hash !== u.pw) {
+    const fails = u.fails + 1;
+    await env.CRM_DB.prepare('UPDATE users SET fails=?, locked_until=? WHERE id=?').bind(fails % 5, fails >= 5 ? Date.now() + 900000 : 0, u.id).run();
+    return false;
+  }
+  if (u.fails) await env.CRM_DB.prepare('UPDATE users SET fails=0 WHERE id=?').bind(u.id).run();
+  return true;
+}
 async function startSession(req: Request, env: Env, id: string) {
   const sid = random();
   await env.OAUTH_KV.put(`session:${sid}`, id, { expirationTtl: 28800 });
+  await env.OAUTH_KV.put(`usess:${id}:${sid}`, '1', { expirationTtl: 28800 });
   return setCookie(req, sid, 28800);
 }
 export async function login(req: Request, env: Env, id: string, password: string): Promise<string | null> {
@@ -63,18 +76,25 @@ export async function login(req: Request, env: Env, id: string, password: string
     return startSession(req, env, id);
   }
   const u = await getUser(env, id);
-  const hash = await hashPassword(password, u?.pw.split(':')[0]); // hash even for unknown users
-  if (!u || !u.active || u.locked_until > Date.now()) return null;
-  if (hash !== u.pw) {
-    const fails = u.fails + 1;
-    await env.CRM_DB.prepare('UPDATE users SET fails=?, locked_until=? WHERE id=?').bind(fails % 5, fails >= 5 ? Date.now() + 900000 : 0, id).run();
-    return null;
-  }
-  await env.CRM_DB.prepare('UPDATE users SET fails=0 WHERE id=?').bind(id).run();
+  if (!(await verifyPassword(env, u, password))) return null;
   return startSession(req, env, id);
 }
 export async function logout(req: Request, env: Env) {
   const sid = cookie(req);
-  if (sid) await env.OAUTH_KV.delete(`session:${sid}`);
+  if (sid) {
+    const id = await env.OAUTH_KV.get(`session:${sid}`);
+    await env.OAUTH_KV.delete(`session:${sid}`);
+    if (id) await env.OAUTH_KV.delete(`usess:${id}:${sid}`);
+  }
   return setCookie(req, '', 0);
 }
+// Ends every web session of a user, optionally keeping the one that made the request.
+export async function endSessions(env: Env, userId: string, keep?: string) {
+  for (const k of (await env.OAUTH_KV.list({ prefix: `usess:${userId}:` })).keys) {
+    const sid = k.name.split(':')[2];
+    if (sid === keep) continue;
+    await env.OAUTH_KV.delete(`session:${sid}`);
+    await env.OAUTH_KV.delete(k.name);
+  }
+}
+export const currentSid = cookie;

@@ -39,7 +39,7 @@ check('bob sees no confidential notes', bst.notes.every((n) => !n.confidential))
 check('alice sees confidential notes', st.notes.some((n) => n.confidential));
 
 section('Contacts: create, edit, delete');
-let r = await alice.api('/api/contacts/create', { name: 'Test Person', email: 'Test.Person@Example.com', phone: '+1 555 0100', account: 'Testco', status: 'Lead' });
+let res, r = await alice.api('/api/contacts/create', { name: 'Test Person', email: 'Test.Person@Example.com', phone: '+1 555 0100', account: 'Testco', status: 'Lead' });
 check('create contact', r.ok && r.data.email === 'test.person@example.com', JSON.stringify(r));
 const cid = r.data?.id;
 r = await alice.api('/api/contacts/create', { name: 'Dup', email: 'test.person@example.com' });
@@ -183,6 +183,30 @@ check('five bad passwords lock the account', !(await new Session().login('charli
 r = await alice.api('/api/admin/user', { id: 'charlie', name: 'Charlie' });
 check('admin save clears the lock', r.ok && !!(await new Session().login('charlie', 'demo1234')));
 
+section('Break-glass admin');
+check('a wrong break-glass password is refused', !(await new Session().login('admin', 'nope')));
+const glass = new Session();
+check('admin / admin signs in', !!(await glass.login('admin', 'admin')));
+const gs = await glass.api('/api/state');
+check('break-glass is a full admin', gs.me.role === 'admin' && gs.me.fixed === true && gs.perms.every((p) => p.web), JSON.stringify(gs.me));
+check('the console lists it as a fixed account', (await alice.api('/api/access')).users.find((u) => u.id === 'admin')?.fixed === true);
+r = await alice.api('/api/admin/user', { id: 'admin', password: 'hacked-hacked' });
+check('another admin cannot change its password', r.status === 403 && /break-glass/.test(r.error), JSON.stringify(r));
+check('it still signs in with the fixed password', !!(await new Session().login('admin', 'admin')) && !(await new Session().login('admin', 'hacked-hacked')));
+r = await alice.api('/api/admin/user', { id: 'admin', role: 'auditor', active: 0 });
+check('it cannot be demoted or disabled', r.status === 403, JSON.stringify(r));
+r = await alice.api('/api/admin/user/delete', { id: 'admin', reassignTo: 'alice' });
+check('it cannot be deleted', r.status === 403, JSON.stringify(r));
+r = await alice.api('/api/admin/user', { create: true, id: 'admin', name: 'Impostor', password: 'whatever123', role: 'sales_rep' });
+check('it cannot be recreated', r.status === 403, JSON.stringify(r));
+r = await glass.api('/api/me/password', { current: 'admin', next: 'new-password-1' });
+check('it cannot change its own password', r.status === 403 && !!(await new Session().login('admin', 'admin')), JSON.stringify(r));
+r = await glass.api('/api/me/profile', { name: 'Someone Else', title: 'x' });
+check('it cannot edit its own profile', r.status === 403, JSON.stringify(r));
+const guess = new Session(); for (let i = 0; i < 6; i++) await guess.login('admin', 'wrong-wrong');
+check('wrong guesses never lock it out', !!(await new Session().login('admin', 'admin')));
+check('its sign-ins are in the audit log', (await alice.api('/api/state')).audit.some((x) => x.action === 'break_glass:login'));
+
 section('Roles and safety');
 r = await bob.api('/api/admin/role', { role: 'sales_rep', perms: [], agent: [] });
 check('non-admin cannot edit roles', r.status === 403);
@@ -269,7 +293,7 @@ check('agent updates a deal', !c.error && c.data.stage === 'Proposal' && c.data.
 c = await A.call('update_deal_stage', { id: agentDeal, stage: 'Negotiation' });
 check('update_deal_stage still works', !c.error && c.data.stage === 'Negotiation');
 c = await A.call('delete_deal', { id: agentDeal });
-check('deleting deals is blocked by the corporate ceiling', c.error && /DENIED/.test(c.text) && /corporate MCP policy/.test(c.text), c.text);
+check('deleting deals is blocked by the corporate ceiling', c.error && /^CRM MCP App: DENIED/.test(c.text) && /corporate MCP policy/.test(c.text), c.text);
 c = await A.call('create_task', { title: 'Agent follow-up', due_date: '2027-02-01', contact_id: agentContact });
 check('agent creates a task', !c.error && c.data.owner_id === 'alice');
 const agentTask = c.data.id;
@@ -286,9 +310,9 @@ check('agents cannot add confidential notes by default', c.error && /DENIED/.tes
 c = await A.call('read_confidential_notes');
 check('agents cannot read confidential notes by default', c.error && /DENIED/.test(c.text));
 c = await A.call('update_contact', { id: 99999, name: 'x' });
-check('not-found is a plain error, not a policy denial', c.error && /^Error:/.test(c.text) && !/DENIED/.test(c.text), c.text);
+check('not-found is a plain error, not a policy denial', c.error && /^CRM MCP App: Error:/.test(c.text) && !/DENIED/.test(c.text), c.text);
 c = await A.call('update_contact', { id: agentContact, email: 'bad' });
-check('validation errors are plain errors', c.error && /^Error:/.test(c.text), c.text);
+check('validation errors are plain errors', c.error && /^CRM MCP App: Error:/.test(c.text), c.text);
 c = await A.call('delete_contact', { id: agentContact });
 check('agent deletes a contact (admin ceiling allows it)', !c.error && c.data.deleted === agentContact, c.text);
 c = await A.call('get_contact', { id: agentContact });
@@ -324,6 +348,21 @@ const G = await as('alice'); const grants = (await G.api('/api/access')).grants;
 check('connected agents are listed for the admin', grants.length >= 3 && grants.every((g) => g.client === 'e2e client'));
 const first = grants[0]; r = await G.api('/api/grants/revoke', { userId: first.userId, grantId: first.id });
 check('admin can disconnect an agent', r.ok);
+
+section('Error format');
+const errBody = async (res) => res.json().catch(() => ({}));
+res = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+let eb = await errBody(res);
+check('/mcp without a token: 401 with a prefixed error', res.status === 401 && /^CRM MCP App: /.test(eb.error_description), JSON.stringify(eb));
+res = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer junk' }, body: '{}' });
+eb = await errBody(res);
+check('/mcp with a bad token: prefixed, OAuth error code kept', res.status === 401 && eb.error === 'invalid_token' && /^CRM MCP App: /.test(eb.error_description), JSON.stringify(eb));
+res = await fetch(BASE + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=x&client_id=nope&redirect_uri=http://localhost:9/cb' });
+eb = await errBody(res);
+check('/token errors are prefixed', res.status >= 400 && /^CRM MCP App: /.test(eb.error_description), JSON.stringify(eb));
+res = await fetch(BASE + '/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'not json' });
+eb = await errBody(res);
+check('/register errors are prefixed', res.status >= 400 && /^CRM MCP App: /.test(eb.error_description), JSON.stringify(eb));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

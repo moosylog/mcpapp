@@ -296,7 +296,7 @@
           <h3 class="step-title">Sign In & Approve Scopes</h3>
           <p class="step-desc">Opens <code>/authorize</code> where you log in to the CRM and choose what this client may do.</p>
           <label for="scopes">Scopes</label>
-          <input id="scopes" class="mono" value="crm:deals.read crm:deals.write crm:deals.delete crm:contacts.read crm:contacts.create crm:confidential.read" />
+          <input id="scopes" class="mono" value="crm:contacts.read crm:contacts.create crm:contacts.write crm:contacts.delete crm:deals.read crm:deals.create crm:deals.write crm:deals.delete crm:tasks.read crm:tasks.create crm:tasks.write crm:tasks.delete crm:notes.read crm:notes.create crm:notes.delete crm:confidential.read" />
         </div>
         <button onclick="step2Authorize()">2. Open Login & Authorize</button>
       </div>
@@ -761,7 +761,7 @@ ${typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2)}
       discoveredTools.forEach((tool, idx) => {
         const div = document.createElement('div');
         div.className = 'tool-item';
-        div.innerHTML = `<div class="tool-name">${esc(tool.name)}</div><div class="tool-desc">${esc(tool.description || 'No description')}</div>`;
+        div.innerHTML = `<div class="tool-name">${esc(tool.name)}</div><div class="tool-desc">${esc(((tool.description || 'No description').split('. ')[0]).replace(/\.$/, ''))}</div>`;
         div.onclick = () => selectTool(idx, div);
         container.appendChild(div);
       });
@@ -791,43 +791,62 @@ ${typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2)}
       keys.forEach(key => {
         const prop = props[key];
         const isReq = required.includes(key);
+        const kind = schemaKind(prop);
         const label = document.createElement('label');
-        label.textContent = `${key}${isReq ? ' *' : ''} (${prop.type || 'string'})`;
+        label.textContent = `${key}${isReq ? ' *' : ''} (${kind.label})`;
         formDiv.appendChild(label);
 
-        if (prop.enum) {
-          const sel = document.createElement('select');
-          sel.dataset.paramKey = key;
-          prop.enum.forEach(v => {
-            const opt = document.createElement('option');
-            opt.value = v;
-            opt.textContent = v;
-            sel.appendChild(opt);
-          });
-          formDiv.appendChild(sel);
+        let el;
+        if (kind.options) {
+          el = document.createElement('select');
+          if (!isReq) el.appendChild(new Option('(not set)', ''));
+          kind.options.forEach(v => el.appendChild(new Option(String(v), String(v))));
+        } else if (kind.type === 'array' || kind.type === 'object') {
+          el = document.createElement('textarea');
+          el.rows = 4;
+          el.placeholder = (prop.description || 'JSON') + ' (JSON)';
         } else {
-          const inp = document.createElement('input');
-          inp.dataset.paramKey = key;
-          inp.dataset.paramType = prop.type || 'string';
-          inp.placeholder = prop.description || '';
-          formDiv.appendChild(inp);
+          el = document.createElement('input');
+          el.placeholder = (prop.description || '') + (kind.nullable ? ' (type null to clear)' : '');
         }
+        el.dataset.paramKey = key;
+        el.dataset.paramType = kind.type;
+        if (kind.nullable) el.dataset.nullable = '1';
+        formDiv.appendChild(el);
       });
+    }
+
+    // Reads a JSON Schema property and says how to render it. Handles enum, boolean, nullable (type arrays / anyOf) and arrays.
+    function schemaKind(prop) {
+      let types = Array.isArray(prop.type) ? prop.type : prop.type ? [prop.type] : [];
+      let options = prop.enum || null;
+      (prop.anyOf || prop.oneOf || []).forEach(p => { types = types.concat(p.type || []); if (p.enum && !options) options = p.enum; });
+      const nullable = types.includes('null');
+      types = types.filter(t => t !== 'null');
+      let type = types[0] || 'string';
+      if (type === 'boolean' && !options) options = ['true', 'false'];
+      return { type, nullable, options, label: type + (nullable ? ', nullable' : '') };
     }
 
     async function executeSelectedTool() {
       if (!selectedTool) return;
       const args = {};
-      document.querySelectorAll('#dynamicForm [data-param-key]').forEach(el => {
-        const k = el.dataset.paramKey;
-        const t = el.dataset.paramType;
-        const val = el.value.trim();
-        if (val !== '') {
-          if (t === 'number' || t === 'integer') args[k] = Number(val);
+      try {
+        document.querySelectorAll('#dynamicForm [data-param-key]').forEach(el => {
+          const k = el.dataset.paramKey;
+          const t = el.dataset.paramType;
+          const val = el.value.trim();
+          if (val === '') return;
+          if (val === 'null' && el.dataset.nullable) args[k] = null;
+          else if (t === 'number' || t === 'integer') args[k] = Number(val);
           else if (t === 'boolean') args[k] = val.toLowerCase() === 'true';
+          else if (t === 'array' || t === 'object') args[k] = JSON.parse(val);
           else args[k] = val;
-        }
-      });
+        });
+      } catch (err) {
+        setStatus('Could not read the form: ' + esc(err.message), 'err');
+        return;
+      }
 
       try {
         const result = await sendMcpRpc('tools/call', {

@@ -2,45 +2,95 @@ import OAuthProvider from '@cloudflare/workers-oauth-provider';
 import { createMcpHandler } from 'agents/mcp';
 import UI from './ui.html';
 import CLIENT from './client.html';
-import { Env, createContact, deleteDeal, reset, state, updateStage } from './crm';
+import {
+  Env, R, addNote, createContact, createDeal, createTask, deleteContact, deleteDeal, deleteNote, deleteTask, exportCsv, importContacts, reset, state,
+  updateContact, updateDeal, updateStage, updateTask,
+} from './crm';
 import { MCP_ERR, buildServer, Props } from './mcp';
 import { handleAuth } from './oauth';
-import { loadActor, sessionUser } from './auth';
-import { access, revoke, saveRole, saveUser } from './admin';
+import { currentSid, loadActor, random, sessionUser } from './auth';
+import { access, changePassword, deleteUser, revoke, saveProfile, saveRole, saveUser } from './admin';
 import { ALL_SCOPES } from './policy';
 
-const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+// Turns a data-layer result into JSON with a meaningful status code. The web UI reads `ok` and `error`.
+const reply = (r: R | { ok: boolean; error?: string }) => {
+  if (r.ok) return json(r);
+  const code = (r as any).code, err = (r as any).error;
+  return json(r, code === 'denied' || err === 'admin only' ? 403 : code === 'not_found' ? 404 : code === 'invalid' ? 422 : 400);
+};
+const n = (v: unknown) => Number(v);
 
 async function api(request: Request, env: Env, path: string): Promise<Response> {
   const userId = await sessionUser(request, env);
   const a = userId ? await loadActor(env, userId, 'web_ui') : null;
-  if (!a) return json({ error: 'sign in required' }, 401);
-  if (request.method === 'POST' && request.headers.get('Origin') !== new URL(request.url).origin) return json({ error: 'cross-site request' }, 403);
-  if (path === '/api/access') return json(await access(env, a));
-  if (path === '/api/state') return json(await state(env, a));
-  if (request.method !== 'POST') return json({ error: 'not found' }, 404);
-  const b: any = await request.json().catch(() => ({}));
-  switch (path) {
-    case '/api/grants/revoke': return json(await revoke(env, a, String(b.userId), String(b.grantId)));
-    case '/api/admin/user': return json(await saveUser(env, a, b));
-    case '/api/admin/role': return json(await saveRole(env, a, b));
-    case '/api/reset': if (a.role !== 'admin') return json({ ok: false, error: 'admin only' }, 403); await reset(env); return json({ ok: true, data: 'reset' });
-    case '/api/deals/stage': return json(await updateStage(env, a, Number(b.id), String(b.stage)));
-    case '/api/deals/delete': return json(await deleteDeal(env, a, Number(b.id)));
-    case '/api/contacts': return json(await createContact(env, a, { name: String(b.name || ''), email: String(b.email || ''), account: b.account }));
+  if (!a) return json({ ok: false, error: 'sign in required' }, 401);
+  const isPost = request.method === 'POST';
+  if (isPost && request.headers.get('Origin') !== new URL(request.url).origin) return json({ ok: false, error: 'cross-site request' }, 403);
+
+  if (!isPost) {
+    if (path === '/api/access') return json(await access(env, a));
+    if (path === '/api/state') return json(await state(env, a));
+    const m = path.match(/^\/api\/export\/(contacts|deals|tasks)\.csv$/);
+    if (m) {
+      const r = await exportCsv(env, a, m[1]);
+      return r.ok ? new Response(r.data.csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${r.data.name}"`, 'cache-control': 'no-store' } }) : reply(r);
+    }
+    return json({ ok: false, error: 'not found' }, 404);
   }
-  return json({ error: 'not found' }, 404);
+
+  const b: any = await request.json().catch(() => ({}));
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ ok: false, error: 'expected a JSON object' }, 400);
+  switch (path) {
+    // account
+    case '/api/me/profile': return reply(await saveProfile(env, a, b));
+    case '/api/me/password': return reply(await changePassword(env, a, b, currentSid(request)));
+    case '/api/grants/revoke': return reply(await revoke(env, a, String(b.userId), String(b.grantId)));
+    // admin
+    case '/api/admin/user': return reply(await saveUser(env, a, b));
+    case '/api/admin/user/delete': return reply(await deleteUser(env, a, b));
+    case '/api/admin/role': return reply(await saveRole(env, a, b));
+    case '/api/reset': if (a.role !== 'admin') return json({ ok: false, error: 'admin only' }, 403); await reset(env); return json({ ok: true, data: 'reset' });
+    // contacts
+    case '/api/contacts':
+    case '/api/contacts/create': return reply(await createContact(env, a, b));
+    case '/api/contacts/update': return reply(await updateContact(env, a, n(b.id), b));
+    case '/api/contacts/delete': return reply(await deleteContact(env, a, n(b.id)));
+    case '/api/contacts/import': return reply(await importContacts(env, a, b.rows));
+    // deals
+    case '/api/deals/create': return reply(await createDeal(env, a, b));
+    case '/api/deals/update': return reply(await updateDeal(env, a, n(b.id), b));
+    case '/api/deals/stage': return reply(await updateStage(env, a, n(b.id), String(b.stage)));
+    case '/api/deals/delete': return reply(await deleteDeal(env, a, n(b.id)));
+    // tasks
+    case '/api/tasks/create': return reply(await createTask(env, a, b));
+    case '/api/tasks/update': return reply(await updateTask(env, a, n(b.id), b));
+    case '/api/tasks/delete': return reply(await deleteTask(env, a, n(b.id)));
+    // notes
+    case '/api/notes/create': return reply(await addNote(env, a, b));
+    case '/api/notes/delete': return reply(await deleteNote(env, a, n(b.id)));
+  }
+  return json({ ok: false, error: 'not found' }, 404);
 }
 
 const defaultHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (['/authorize', '/login', '/logout'].includes(pathname)) return handleAuth(request, env);
-    if (pathname.startsWith('/api/')) return api(request, env, pathname);
+    if (pathname.startsWith('/api/')) {
+      try { return await api(request, env, pathname); }
+      catch (e) { console.error('api error', pathname, e); return json({ ok: false, error: 'Something went wrong on the server. Try again.' }, 500); }
+    }
     // Public page: it holds no data and gets access only through OAuth.
-    if (pathname === '/client') return new Response(CLIENT, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if (pathname === '/client') return new Response(CLIENT, { headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' } });
     if (!(await sessionUser(request, env))) return Response.redirect(new URL('/login', request.url).toString(), 302);
-    return new Response(UI, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const nonce = random().slice(0, 32);
+    return new Response(UI.replaceAll('__NONCE__', nonce), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
+        'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      },
+    });
   },
 };
 
@@ -53,18 +103,26 @@ const apiHandler = {
   },
 };
 
-const provider = new OAuthProvider({
-  apiRoute: '/mcp',
-  apiHandler: apiHandler as any,
-  defaultHandler: defaultHandler as any,
-  authorizeEndpoint: '/authorize',
-  tokenEndpoint: '/token',
-  clientRegistrationEndpoint: '/register',
-  scopesSupported: ALL_SCOPES,
-  resourceMetadata: {
-    resource: 'https://crm-mcp-demo.moosylog.workers.dev/mcp',
-  },
-});
+// The OAuth "resource" must match the URL clients connect to, so it is taken from the request's own origin.
+// That keeps the Worker working on workers.dev under any name, on a custom domain, and in local development.
+const providers = new Map<string, OAuthProvider>();
+const providerFor = (origin: string) => {
+  let p = providers.get(origin);
+  if (!p) {
+    p = new OAuthProvider({
+      apiRoute: '/mcp',
+      apiHandler: apiHandler as any,
+      defaultHandler: defaultHandler as any,
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/token',
+      clientRegistrationEndpoint: '/register',
+      scopesSupported: ALL_SCOPES,
+      resourceMetadata: { resource: `${origin}/mcp` },
+    });
+    providers.set(origin, p);
+  }
+  return p;
+};
 
 // Endpoints that MCP clients, gateways and proxies talk to. Errors from these always start with "CRM MCP App:".
 const machinePath = (p: string) => p === '/mcp' || p.startsWith('/mcp/') || p === '/token' || p === '/register' || p.startsWith('/.well-known/');
@@ -96,9 +154,9 @@ async function branded(res: Response): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const machine = machinePath(new URL(request.url).pathname);
+    const url = new URL(request.url), machine = machinePath(url.pathname);
     try {
-      const res = await provider.fetch(request, env, ctx);
+      const res = await providerFor(url.origin).fetch(request, env, ctx);
       return machine ? await branded(res) : res;
     } catch (e) {
       // Without this, an exception becomes Cloudflare's generic Error 1101 page.
