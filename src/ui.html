@@ -1,822 +1,98 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Acme CRM</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%231a2233%22/><circle cx=%2313%22 cy=%2216%22 r=%245.5%22 fill=%22%23fff%22/><path d=%22M21 9l7 7-7 7-7-7z%22 fill=%22%23e59a00%22/></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%234f46e5%22/><path d=%22M9 21l5-6 4 3 5-8%22 stroke=%22white%22 stroke-width=%222.6%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{
-  --paper:#f2f4f7;--surface:#fff;--sunk:#f7f8fa;--line:#dfe4eb;--line2:#c9d0db;
-  --ink:#1a2233;--mute:#586377;--faint:#8792a5;
-  --brand:#2640b5;--brand-d:#1d3190;--brand-soft:#e8ecfb;
-  --agent:#8a5200;--agent-soft:#fff1d6;--agent-mark:#e59a00;
-  --ok:#17794a;--ok-soft:#e3f4eb;--bad:#b3302a;--bad-soft:#fce9e7;--warn-soft:#fff4e0;
-  --r:8px;--sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
-}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans);font-variant-numeric:tabular-nums;min-height:100vh}
-h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.01em}
-h1{font-size:24px;line-height:1.25}h2{font-size:15px}h3{font-size:14px}
-a{color:var(--brand)}
-button,input,select,textarea{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
-.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px 12px;z-index:99;border-radius:6px}
-[hidden]{display:none!important}
-.mute{color:var(--mute)}.faint{color:var(--faint)}.right{text-align:right}.nowrap{white-space:nowrap}
-
-/* top bar */
-.top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;padding:0 24px;height:56px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;color:var(--ink);text-decoration:none;flex:none}
-#tabs{display:flex;gap:2px;height:100%;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
-#tabs::-webkit-scrollbar{display:none}
-.tab{display:flex;align-items:center;padding:0 12px;height:100%;color:var(--mute);text-decoration:none;font-weight:500;border-bottom:2px solid transparent;white-space:nowrap}
-.tab:hover{color:var(--ink)}.tab[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
-.pop-wrap{position:relative;flex:none}
-.user{display:flex;align-items:center;gap:10px;background:none;border:1px solid transparent;border-radius:999px;padding:4px 10px 4px 4px;cursor:pointer}
-.user:hover{background:var(--sunk);border-color:var(--line)}
-.user .who{text-align:left;line-height:1.2;font-weight:500}.user small{display:block;color:var(--mute);font-weight:400;font-size:12px}
-.av{width:30px;height:30px;border-radius:50%;background:var(--brand-soft);color:var(--brand-d);display:grid;place-items:center;font-weight:600;font-size:12px;flex:none}
-.av.sm{width:22px;height:22px;font-size:10px}.av.lg{width:44px;height:44px;font-size:16px}
-.menu{position:absolute;right:0;top:calc(100% + 6px);min-width:220px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(26,34,51,.14);padding:6px;z-index:30}
-.menu button,.menu a,.menu form button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;border-radius:6px;cursor:pointer;color:var(--ink);text-decoration:none;font-weight:500}
-.menu button:hover,.menu a:hover{background:var(--sunk)}.menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
-
-/* page */
-main{max-width:1280px;margin:0 auto;padding:28px 24px 80px}
-.page-h{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-.page-h .sub{color:var(--mute);margin-top:2px}.page-h .acts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-.toolbar .grow{flex:1}
-
-/* controls */
-.btn{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:7px 12px;font-weight:500;cursor:pointer;text-decoration:none;color:var(--ink);line-height:1.3}
-.btn:hover{background:var(--sunk);border-color:#aeb8c7}
-.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}.btn.primary:hover{background:var(--brand-d)}
-.btn.danger{color:var(--bad);border-color:#e3b9b6}.btn.danger:hover{background:var(--bad-soft)}
-.btn.solid-danger{background:var(--bad);border-color:var(--bad);color:#fff}.btn.solid-danger:hover{background:#8f2520}
-.btn.sm{padding:3px 9px;font-size:13px}.btn.ghost{border-color:transparent;background:none}.btn.ghost:hover{background:var(--sunk)}
-.btn[disabled]{opacity:.55;cursor:default}
-.ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.iconbtn{width:30px;height:30px;padding:0;justify-content:center}
-input[type=text],input[type=email],input[type=tel],input[type=number],input[type=date],input[type=password],input[type=search],input[type=file],select,textarea{width:100%;background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);padding:8px 10px}
-input::placeholder,textarea::placeholder{color:var(--faint)}
-textarea{resize:vertical;min-height:72px}
-.search{position:relative;width:min(320px,100%)}.search .ico{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint)}.search input{padding-left:32px}
-.toolbar select{width:auto}
-.seg{justify-self:start;display:inline-flex;border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;background:var(--surface)}
-.seg button{background:none;border:0;padding:7px 12px;cursor:pointer;font-weight:500;color:var(--mute)}.seg button+button{border-left:1px solid var(--line2)}
-.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
-input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);margin:0;flex:none}
-
-/* surfaces */
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px}
-.panel>header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}.panel>header h2{flex:1}
-.panel .pad{padding:16px 18px}
-.grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;align-items:start}
-.stack{display:grid;gap:18px}
-.ledger{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:18px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
-.ledger>div{padding:16px 20px}.ledger>div+div{border-left:1px solid var(--line)}
-.ledger b{display:block;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em}.ledger span{color:var(--mute)}
-.empty{padding:28px 18px;text-align:center;color:var(--mute)}.empty b{display:block;color:var(--ink);margin-bottom:2px}
-
-/* tables */
-.tw{overflow-x:auto}
-table{width:100%;border-collapse:collapse}
-th{text-align:left;font-weight:500;color:var(--mute);font-size:13px;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--sunk)}
-th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}th button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
-tbody tr:last-child td{border-bottom:0}
-tr.click{cursor:pointer}tr.click:hover td{background:var(--sunk)}
-.cell-main{display:flex;align-items:center;gap:10px;min-width:0}.cell-main b{font-weight:600}.cell-main small{display:block;color:var(--mute)}
-.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;background:var(--sunk);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
-.pill i{width:7px;height:7px;border-radius:50%;display:inline-block}
-.pill.ok{background:var(--ok-soft);border-color:#bfe3cf;color:var(--ok)}.pill.bad{background:var(--bad-soft);border-color:#f1c4c0;color:var(--bad)}
-.pill.agent{background:var(--agent-soft);border-color:#f3d79b;color:var(--agent)}.pill.warn{background:var(--warn-soft);border-color:#f3d79b;color:var(--agent)}
-
-/* the human / agent marks */
-.mk{display:inline-block;width:9px;height:9px;flex:none;vertical-align:middle}
-.mk.h{border-radius:50%;background:var(--brand)}
-.mk.a{background:var(--agent-mark);transform:rotate(45deg) scale(.9)}
-
-/* kanban */
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(186px,1fr);gap:12px;overflow-x:auto;padding-bottom:12px;scroll-snap-type:x proximity}
-.col{background:#e9edf2;border-radius:10px;padding:10px;scroll-snap-align:start;min-height:min(60vh,480px);border-top:3px solid var(--c,#8792a5)}
-.col.over{outline:2px dashed var(--brand);outline-offset:-4px;background:var(--brand-soft)}
-.col h3{display:flex;justify-content:space-between;gap:8px;padding:2px 4px 8px}.col h3 small{font-weight:500;color:var(--mute)}
-.deal{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
-.deal:hover{border-color:var(--line2);box-shadow:0 2px 8px rgba(26,34,51,.08)}.deal[draggable=true]{cursor:grab}.deal.drag{opacity:.4}
-.deal .n{font-weight:600;line-height:1.3}.deal .a{color:var(--mute);font-size:13px}
-.deal .f{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;white-space:nowrap}.deal .f b{font-weight:600}.deal .f .sp{flex:1}.deal .f .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.deal .f .av,.deal .f .mk{flex:none}
-
-/* bars + lists */
-.bars{display:grid;gap:12px}
-.bar-r{display:grid;grid-template-columns:104px 1fr 56px;gap:12px;align-items:center}
-.bar-t{height:10px;background:var(--sunk);border-radius:99px;overflow:hidden;border:1px solid var(--line)}.bar-t i{display:block;height:100%;border-radius:99px}
-.list>*{display:flex;align-items:center;gap:12px;padding:10px 18px;border-bottom:1px solid var(--line)}.list>*:last-child{border-bottom:0}
-.list .grow{flex:1;min-width:0}.list .t{font-weight:500}.list small{color:var(--mute);display:block}
-.task small{display:block;color:var(--mute)}.task.done .t{text-decoration:line-through;color:var(--faint)}
-.due.over{color:var(--bad);font-weight:600}.due.today{color:var(--agent);font-weight:600}
-.group-h{padding:10px 18px;background:var(--sunk);border-bottom:1px solid var(--line);font-weight:600;display:flex;gap:8px}
-.group-h small{color:var(--mute);font-weight:500}
-.feed>*{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:start;padding:10px 18px;border-bottom:1px solid var(--line)}.feed>*:last-child{border-bottom:0}
-.feed small{color:var(--mute)}
-
-/* dialogs */
-dialog{border:0;border-radius:12px;padding:0;color:var(--ink);background:var(--surface);box-shadow:0 24px 64px rgba(26,34,51,.28);max-width:calc(100vw - 24px)}
-dialog::backdrop{background:rgba(26,34,51,.45)}
-.dlg{width:min(540px,calc(100vw - 24px))}
-.dlg form{display:flex;flex-direction:column;max-height:calc(100dvh - 48px)}
-.dlg header,.drawer header{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 12px}.dlg header h2{font-size:18px;flex:1}
-.dlg .body{padding:4px 20px 8px;overflow:auto;display:grid;gap:12px}
-.dlg footer{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px;border-top:1px solid var(--line);margin-top:8px}
-.dlg footer .sp{flex:1}
-.f label{display:block;font-weight:500;margin-bottom:4px}.f .hint{color:var(--mute);font-size:13px;margin-top:3px}
-.f.check{display:flex;gap:8px;align-items:center}.f.check label{margin:0}
-.f2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.err{background:var(--bad-soft);color:var(--bad);border:1px solid #f1c4c0;border-radius:var(--r);padding:8px 12px;font-weight:500}
-.drawer{margin:0 0 0 auto;width:min(540px,100vw);height:100dvh;max-height:100dvh;border-radius:0;max-width:100vw}
-.drawer[open]{display:flex;flex-direction:column;animation:slide .18s ease-out}
-@keyframes slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
-.drawer header{border-bottom:1px solid var(--line);padding:16px 20px}.drawer header h2{font-size:19px;line-height:1.3}.drawer header h2:focus{outline:none}.subline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:var(--mute)}
-.drawer .scroll{flex:1;overflow:auto;padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-content:start}
-.drawer .foot{border-top:1px solid var(--line);padding:12px 20px;display:grid;gap:8px;background:var(--sunk)}
-.drawer .foot .r{display:flex;gap:8px;align-items:center}.drawer .foot .r .sp{flex:1}
-.kv{display:grid;grid-template-columns:128px 1fr;gap:8px 12px;margin:0}.kv dt{color:var(--mute)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.sec>h3{display:flex;align-items:center;gap:8px;margin-bottom:8px}.sec>h3 .sp{flex:1}
-.note{padding:10px 12px;background:var(--sunk);border:1px solid var(--line);border-radius:8px;margin-bottom:8px}.note.conf{background:var(--warn-soft);border-color:#f3d79b}
-.note .m{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;margin-bottom:2px}.note .m .sp{flex:1}.note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.mini>*{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.mini>*:last-child{border-bottom:0}.mini .grow{flex:1;min-width:0}
-.linkbtn{all:unset;cursor:pointer;color:var(--brand);font-weight:500}.linkbtn:hover{text-decoration:underline}.linkbtn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.roles-t td,.roles-t th{padding:8px 14px}.roles-t th:nth-child(n+2),.roles-t td:nth-child(n+2){width:170px}.roles-t tr.gh td{background:var(--sunk);font-weight:600}
-.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--sunk);border:1px solid var(--line);border-radius:6px;padding:6px 10px;overflow-wrap:anywhere}
-.url-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.url-row .code{flex:1;min-width:200px}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 12px 32px rgba(26,34,51,.3);font-weight:500;max-width:min(520px,calc(100vw - 24px))}
-#toast.bad{background:var(--bad)}
-.legend{display:flex;gap:16px;color:var(--mute);align-items:center;flex-wrap:wrap}.legend span{display:inline-flex;gap:6px;align-items:center}
-
-@media(max-width:900px){
-  .grid2{grid-template-columns:1fr}.ledger{grid-template-columns:repeat(2,1fr)}.ledger>div:nth-child(3){border-left:0}.ledger>div:nth-child(n+3){border-top:1px solid var(--line)}
-  .top{padding:0 12px;gap:10px}.user .who{display:none}.user{padding:2px}main{padding:20px 14px 80px}.brand span{display:none}
-}
-@media(max-width:560px){.f2{grid-template-columns:1fr}.kv{grid-template-columns:100px 1fr}.bar-r{grid-template-columns:84px 1fr 52px}}
-@media(prefers-reduced-motion:reduce){.drawer[open]{animation:none}*{scroll-behavior:auto!important}}
-</style></head>
-<body>
-<a class="skip" href="#body">Skip to content</a>
-<header class="top">
-  <a class="brand" href="#home" aria-label="Acme CRM home"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1a2233"/><circle cx="13" cy="16" r="5.5" fill="#fff"/><path d="M21 9l7 7-7 7-7-7z" fill="#e59a00"/></svg><span>Acme CRM</span></a>
-  <nav id="tabs" aria-label="Main"></nav>
-  <div class="pop-wrap">
-    <button class="user" id="userBtn" aria-haspopup="menu" aria-expanded="false"><span class="av" id="av"></span><span class="who" id="who"></span></button>
-    <div class="menu" id="userMenu" role="menu" hidden>
-      <button role="menuitem" data-act="edit-profile">Edit profile</button>
-      <button role="menuitem" data-act="change-password">Change password</button>
-      <hr>
-      <button role="menuitem" data-act="copy-mcp">Copy MCP server URL</button>
-      <a role="menuitem" href="/client" target="_blank" rel="noopener">Open MCP test client</a>
-      <hr>
-      <button role="menuitem" data-act="reset" id="resetBtn" hidden>Reset demo data</button>
-      <form method="post" action="/logout"><button role="menuitem">Sign out</button></form>
-    </div>
-  </div>
-</header>
-<main id="main"><div id="bar"></div><div id="body" tabindex="-1"></div></main>
-<dialog id="drawer" class="drawer" aria-labelledby="dTitle"></dialog>
-<dialog id="formDlg" class="dlg"></dialog>
-<dialog id="confirmDlg" class="dlg"></dialog>
-<div id="toast" role="status" aria-live="polite" hidden></div>
-<script nonce="__NONCE__">
-'use strict';
-/* ---------- tiny helpers ---------- */
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-class Raw { constructor(s) { this.s = s; } }
-const raw = (s) => new Raw(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const val = (v) => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(val).join('') : v === false || v == null ? '' : esc(v));
-// Template tag: every interpolated value is escaped unless it is already markup built with h``.
-const h = (s, ...v) => raw(s.reduce((o, str, i) => o + str + (i < v.length ? val(v[i]) : ''), ''));
-const put = (el, markup) => { el.innerHTML = val(markup); };
-
-const ICONS = {
-  plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', trash: '<path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/>',
-  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', up: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>', sort: '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
-};
-const ico = (n) => raw(`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`);
-const human = raw('<span class="mk h" aria-hidden="true"></span>');
-const agent = raw('<span class="mk a" aria-hidden="true"></span>');
-
-const STAGES_COLOR = { Prospecting: '#8792a5', Qualified: '#3e86c8', Proposal: '#7b61d1', Negotiation: '#d9890b', 'Closed Won': '#17794a', 'Closed Lost': '#b3302a' };
-const localToday = () => new Date().toLocaleDateString('en-CA');
-const money = (n) => '$' + Number(n || 0).toLocaleString('en-US');
-const moneyShort = (n) => { n = Number(n || 0); return n >= 1e6 ? '$' + +(n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n.toLocaleString('en-US'); };
-const ini = (name) => String(name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-const fmtDate = (d) => {
-  if (!d) return '';
-  const x = new Date(d + 'T00:00:00'), y = x.getFullYear() !== new Date().getFullYear();
-  return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) });
-};
-const fmtShort = (d) => (d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
-const parseTs = (ts) => new Date(/Z|[+-]\d\d:?\d\d$/.test(ts) ? ts : String(ts).replace(' ', 'T') + 'Z');
-const ago = (ts) => {
-  if (!ts) return '';
-  const s = Math.max(0, (Date.now() - parseTs(ts)) / 1000);
-  if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  if (s < 604800) return Math.floor(s / 86400) + ' d ago'; return parseTs(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-};
-const fullTime = (ts) => parseTs(ts).toLocaleString();
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-
-/* ---------- state ---------- */
-let S = null, ACC = null, lastSig = '', view = 'home', rec = null, roleTab = 'sales_rep';
-const F = { contacts: { q: '', status: '', owner: '', sort: 'name', dir: 1 }, pipeline: { q: '', owner: '', mode: 'board' }, tasks: { q: '', owner: 'me', showDone: false }, activity: { kind: 'all' } };
-const perm = (a) => !!S.perms.find((p) => p.action === a)?.web;
-const team = (id) => S.team.find((t) => t.id === id)?.name || id || 'Unknown';
-const deal = (id) => S.deals.find((d) => d.id === id), contact = (id) => S.contacts.find((c) => c.id === id);
-
-async function api(path, body) {
-  const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  if (res.status === 401) { location.href = '/login'; return new Promise(() => {}); }
-  return res.json().catch(() => ({ ok: false, error: 'The server sent an unexpected response. Try again.' }));
-}
-async function refresh({ access = false, force = false } = {}) {
-  const jobs = [api('/api/state')];
-  if (access || view === 'agents' || view === 'admin') jobs.push(api('/api/access'));
-  const [s, acc] = await Promise.all(jobs);
-  if (acc) ACC = acc;
-  const sig = JSON.stringify(s) + (acc ? JSON.stringify(acc) : '');
-  if (!force && sig === lastSig && S) return;
-  const first = !S; lastSig = sig; S = s; first ? route() : render();
-}
-let toastT;
-function toast(msg, bad) {
-  const t = $('#toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, bad ? 6500 : 3500);
-}
-// Runs a write, reports the outcome, and reloads. Returns the server result.
-async function mutate(path, body, okMsg, { access = false } = {}) {
-  const r = await api(path, body);
-  r.ok ? okMsg && toast(okMsg) : toast(r.error || 'That did not work', true);
-  await refresh({ access, force: true });
-  return r;
-}
-
-/* ---------- dialogs ---------- */
-function field(f) {
-  const id = 'f_' + f.name, v = f.value ?? '';
-  const hint = f.hint ? h`<div class="hint">${f.hint}</div>` : '';
-  if (f.type === 'checkbox') return h`<div class="f check"><input type="checkbox" id="${id}" name="${f.name}" ${f.value ? raw('checked') : ''}><label for="${id}">${f.label}</label></div>${hint}`;
-  let input;
-  if (f.type === 'select') input = h`<select id="${id}" name="${f.name}">${f.options.map(([k, l]) => h`<option value="${k}" ${String(k) === String(v) ? raw('selected') : ''}>${l}</option>`)}</select>`;
-  else if (f.type === 'textarea') input = h`<textarea id="${id}" name="${f.name}" rows="${f.rows || 3}" ${f.required ? raw('required') : ''}>${v}</textarea>`;
-  else input = h`<input id="${id}" type="${f.type || 'text'}" name="${f.name}" value="${f.type === 'password' || f.type === 'file' ? '' : v}" ${f.required ? raw('required') : ''} ${f.min != null ? raw(`min="${+f.min}"`) : ''} ${f.max ? raw(`maxlength="${+f.max}"`) : ''} ${f.accept ? raw(`accept="${esc(f.accept)}"`) : ''} ${f.auto ? raw(`autocomplete="${esc(f.auto)}"`) : ''} ${f.placeholder ? raw(`placeholder="${esc(f.placeholder)}"`) : ''}>`;
-  return h`<div class="f"><label for="${id}">${f.label}${f.required ? raw(' <span class="mute">(required)</span>') : ''}</label>${input}${hint}</div>`;
-}
-// Generic form dialog. cfg.onSubmit(data) returns a server result; the dialog stays open and shows the error if it fails.
-function openForm(cfg) {
-  const dlg = $('#formDlg');
-  const rows = []; let pair = [];
-  for (const f of cfg.fields) {
-    if (f.half) { pair.push(f); if (pair.length === 2) { rows.push(h`<div class="f2">${pair.map(field)}</div>`); pair = []; } }
-    else { if (pair.length) { rows.push(h`<div class="f2">${pair.map(field)}</div>`); pair = []; } rows.push(field(f)); }
-  }
-  if (pair.length) rows.push(h`<div class="f2">${pair.map(field)}</div>`);
-  put(dlg, h`<form method="dialog" novalidate>
-    <header><h2>${cfg.title}</h2><button type="button" class="btn ghost iconbtn" data-act="close-form" aria-label="Close">${ico('x')}</button></header>
-    <div class="body">${cfg.intro ? h`<p class="mute" style="margin:0">${cfg.intro}</p>` : ''}<div id="formErr" class="err" role="alert" hidden></div>${rows}</div>
-    <footer>${cfg.extra ? h`${cfg.extra}<span class="sp"></span>` : ''}<button type="button" class="btn" data-act="close-form">Cancel</button><button class="btn ${cfg.danger ? 'solid-danger' : 'primary'}" id="formOk">${cfg.submit || 'Save'}</button></footer></form>`);
-  const form = $('form', dlg), err = $('#formErr', dlg);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const data = {};
-    for (const f of cfg.fields) {
-      const el = form.elements[f.name]; if (!el) continue;
-      data[f.name] = f.type === 'checkbox' ? el.checked : f.type === 'file' ? el.files[0] : el.value;
-      if (f.required && !String(data[f.name] ?? '').trim()) { err.textContent = `${f.label} is required.`; err.hidden = false; el.focus(); return; }
-    }
-    const ok = $('#formOk', dlg); ok.disabled = true; err.hidden = true;
-    let r; try { r = await cfg.onSubmit(data); } catch (x) { r = { ok: false, error: x.message || 'That did not work' }; }
-    ok.disabled = false;
-    if (r && r.ok) { dlg.close(); } else { err.textContent = (r && r.error) || 'That did not work'; err.hidden = false; }
-  };
-  dlg.showModal();
-  const first = $('input:not([type=checkbox]):not([type=file]),select,textarea', form); if (first) first.focus();
-}
-function confirmBox({ title, body, confirm = 'Delete', danger = true }) {
-  return new Promise((resolve) => {
-    const dlg = $('#confirmDlg');
-    put(dlg, h`<form method="dialog"><header><h2>${title}</h2></header><div class="body"><p style="margin:0">${body}</p></div>
-      <footer><button type="button" class="btn" value="no" id="cNo">Cancel</button><button class="btn ${danger ? 'solid-danger' : 'primary'}" value="yes" id="cYes">${confirm}</button></footer></form>`);
-    let answer = false;
-    $('#cYes', dlg).onclick = () => { answer = true; };
-    $('#cNo', dlg).onclick = () => dlg.close();
-    dlg.onclose = () => resolve(answer);
-    dlg.showModal(); $('#cNo', dlg).focus();
-  });
-}
-
-/* ---------- navigation ---------- */
-const NAV = [['home', 'Today', () => true], ['pipeline', 'Pipeline', () => perm('deals:read')], ['contacts', 'Contacts', () => perm('contacts:read')], ['tasks', 'Tasks', () => perm('tasks:read')], ['activity', 'Activity', () => true], ['agents', 'Agents', () => true], ['admin', 'Admin', () => S.me.role === 'admin']];
-const allowedViews = () => NAV.filter((n) => n[2]()).map((n) => n[0]);
-function route() {
-  if (!S) return;
-  const [v, id] = location.hash.slice(1).split('/');
-  const ok = allowedViews();
-  const next = ok.includes(v) ? v : ok.includes('home') && (S.deals.length || S.tasks.length || !perm('contacts:read')) ? 'home' : ok.includes('contacts') ? 'contacts' : 'home';
-  const changed = next !== view || !$('#bar').dataset.v;
-  view = next;
-  if (changed) { $('#bar').dataset.v = view; window.scrollTo(0, 0); }
-  const type = view === 'pipeline' ? 'deals' : view === 'contacts' ? 'contacts' : null;
-  rec = type && Number(id) ? { type, id: Number(id) } : null;
-  if (view === 'agents' || view === 'admin') refresh({ access: true, force: true });
-  render(changed);
-}
-const go = (hash) => { if (location.hash === '#' + hash) route(); else location.hash = hash; };
-const openRecord = (type, id) => go((type === 'deals' ? 'pipeline' : 'contacts') + '/' + id);
-const closeRecord = () => go(view);
-window.addEventListener('hashchange', route);
-
-/* ---------- event delegation (the page's CSP forbids inline handlers) ---------- */
-const ACT = {}, INP = {}, CHG = {};
-document.addEventListener('click', (e) => {
-  const menu = $('#userMenu');
-  if (!menu.hidden && !e.target.closest('.pop-wrap')) setMenu(false);
-  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
-  const f = ACT[el.dataset.act]; if (f) { if (el.tagName === 'A' && !el.getAttribute('href')) e.preventDefault(); f(el, e); }
-});
-document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); e.target.click(); }
-  if (e.key === 'Escape' && !$('#userMenu').hidden) { setMenu(false); $('#userBtn').focus(); }
-  if (e.key === '/' && !e.target.closest('input,textarea,select,dialog')) { const s = $('#bar input[type=search]'); if (s) { e.preventDefault(); s.focus(); } }
-});
-document.addEventListener('input', (e) => { const f = INP[e.target.dataset.in]; if (f) f(e.target); });
-document.addEventListener('change', (e) => { const f = CHG[e.target.dataset.ch]; if (f) f(e.target); });
-function setMenu(open) { $('#userMenu').hidden = !open; $('#userBtn').setAttribute('aria-expanded', String(open)); }
-$('#userBtn').addEventListener('click', () => setMenu($('#userMenu').hidden));
-ACT['close-form'] = () => $('#formDlg').close();
-ACT['close-drawer'] = () => closeRecord();
-$('#drawer').addEventListener('close', () => { if (location.hash.split('/')[1]) closeRecord(); });
-$('#drawer').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeRecord(); }); // click on the backdrop
-
-/* ---------- small components ---------- */
-const dash = h`<span class="faint">None</span>`;
-const stagePill = (st) => h`<span class="pill"><i style="background:${STAGES_COLOR[st] || '#8792a5'}"></i>${st}</span>`;
-const statusPill = (st) => h`<span class="pill ${st === 'Customer' ? 'ok' : ''}">${st || 'Lead'}</span>`;
-const viaMark = (r) => (r.via === 'mcp_agent' ? h`<span class="mk a" role="img" aria-label="Last changed by an agent" title="Last changed by ${team(r.updated_by)}'s agent"></span>` : '');
-const empty = (title, text) => h`<div class="empty"><b>${title}</b>${text}</div>`;
-const ownerOpts = (withAll) => [...(withAll ? [['', 'Everyone']] : []), ...(withAll ? [['me', 'Mine']] : []), ...S.team.map((t) => [t.id, t.name])];
-const sel = (id, ch, opts, v, label, attrs = '') => h`<select id="${id}" data-ch="${ch}" ${raw(attrs)} aria-label="${label}">${opts.map(([k, l]) => h`<option value="${k}" ${k === v ? raw('selected') : ''}>${l}</option>`)}</select>`;
-const searchBox = (key, ph) => h`<div class="search">${ico('search')}<input type="search" data-in="search-${key}" placeholder="${ph}" value="${F[key].q}" aria-label="${ph}"></div>`;
-const todayLabel = () => new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-const dueInfo = (t) => {
-  if (!t.due_date) return { cls: '', text: 'No date' };
-  const td = localToday();
-  return t.done ? { cls: '', text: fmtDate(t.due_date) } : t.due_date < td ? { cls: 'over', text: 'Overdue, ' + fmtDate(t.due_date) } : t.due_date === td ? { cls: 'today', text: 'Today' } : { cls: '', text: fmtDate(t.due_date) };
-};
-function taskRow(t, { links = true, who = false } = {}) {
-  const d = dueInfo(t), c = t.contact_id && contact(t.contact_id), dl = t.deal_id && deal(t.deal_id);
-  return h`<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-ch="task-done" data-id="${t.id}" ${t.done ? raw('checked') : ''} ${t.canEdit ? '' : raw('disabled')} aria-label="Done: ${t.title}">
-    <div class="grow"><span class="t">${t.title}</span><small><span class="due ${d.cls}">${d.text}</span>${who ? ' · ' + team(t.owner_id) : ''}${links && c ? h` · <button class="linkbtn" data-act="open-contact" data-id="${c.id}">${c.name}</button>` : ''}${links && dl ? h` · <button class="linkbtn" data-act="open-deal" data-id="${dl.id}">${dl.name}</button>` : ''}</small></div>
-    ${viaMark(t)}${t.canEdit ? h`<button class="btn ghost iconbtn" data-act="edit-task" data-id="${t.id}" aria-label="Edit task">${ico('edit')}</button>` : ''}</div>`;
-}
-function noteItem(n) {
-  return h`<div class="note ${n.confidential ? 'conf' : ''}"><div class="m"><b>${team(n.author_id)}</b><span title="${n.created_at ? fullTime(n.created_at) : ''}">${ago(n.created_at)}</span>${n.via === 'mcp_agent' ? h`<span class="pill agent">${agent} via agent</span>` : ''}${n.confidential ? h`<span class="pill warn">Confidential</span>` : ''}<span class="sp"></span>
-    ${n.canDelete ? h`<button class="btn ghost iconbtn" data-act="del-note" data-id="${n.id}" aria-label="Delete note">${ico('trash')}</button>` : ''}</div><p>${n.body}</p></div>`;
-}
-const dealMini = (d) => h`<div><div class="grow"><button class="linkbtn" data-act="open-deal" data-id="${d.id}">${d.name}</button><div class="mute">${d.account || ''}</div></div>${stagePill(d.stage)}<b>${money(d.amount)}</b></div>`;
-
-/* ---------- record drawer ---------- */
-let drawerKey = '';
-function syncDrawer() {
-  const dlg = $('#drawer');
-  if (!rec) { drawerKey = ''; if (dlg.open) dlg.close(); return; }
-  const isDeal = rec.type === 'deals', r = isDeal ? deal(rec.id) : contact(rec.id);
-  if (!r) { if (dlg.open) dlg.close(); drawerKey = ''; toast('That record no longer exists, or you cannot see it.', true); go(view); return; }
-  const key = rec.type + rec.id;
-  const head = h`<div style="flex:1;min-width:0"><h2 id="dTitle" tabindex="-1">${r.name}</h2><div class="subline">${isDeal ? h`<span>${r.account || 'No account'}</span>${stagePill(r.stage)}` : h`<span>${[r.job_title, r.account].filter(Boolean).join(' at ') || 'No company'}</span>${statusPill(r.status)}`}</div></div>
-    ${r.canEdit ? h`<button class="btn" data-act="${isDeal ? 'edit-deal' : 'edit-contact'}" data-id="${r.id}">${ico('edit')} Edit</button>` : ''}
-    ${r.canDelete ? h`<button class="btn danger iconbtn" data-act="${isDeal ? 'del-deal' : 'del-contact'}" data-id="${r.id}" aria-label="Delete">${ico('trash')}</button>` : ''}
-    <button class="btn ghost iconbtn" data-act="close-drawer" aria-label="Close">${ico('x')}</button>`;
-  if (drawerKey !== key) {
-    put(dlg, h`<header>${raw('')}</header><div class="scroll" id="dBody"></div><div class="foot" id="dFoot"></div>`);
-    put($('#dFoot'), S.can.addNote ? h`<label for="noteText" class="mute">Add a note</label><textarea id="noteText" rows="2" placeholder="What happened? What is next?"></textarea>
-      <div class="r">${S.can.confidential ? h`<label class="f check" style="margin:0"><input type="checkbox" id="noteConf"> Confidential</label>` : ''}<span class="sp"></span><button class="btn primary" data-act="add-note">Add note</button></div>` : '');
-    drawerKey = key;
-  }
-  put($('header', dlg), head);
-  put($('#dBody'), isDeal ? dealBody(r) : contactBody(r));
-  if (!dlg.open) { dlg.showModal(); $('#dTitle').focus(); }
-}
-function relSections(kind, r) {
-  const link = kind === 'deals' ? { deal_id: r.id } : { contact_id: r.id };
-  const tasks = S.tasks.filter((t) => (kind === 'deals' ? t.deal_id : t.contact_id) === r.id);
-  const notes = S.notes.filter((n) => (kind === 'deals' ? n.deal_id : n.contact_id) === r.id);
-  return h`<section class="sec"><h3>Tasks <span class="sp"></span>${S.can.createTask ? h`<button class="btn sm" data-act="new-task" data-link="${JSON.stringify(link)}">${ico('plus')} Add task</button>` : ''}</h3>
-      ${tasks.length ? h`<div class="mini">${tasks.map((t) => taskRow(t, { links: false }))}</div>` : h`<span class="mute">No tasks yet.</span>`}</section>
-    <section class="sec"><h3>Notes</h3>${notes.length ? notes.map(noteItem) : h`<span class="mute">No notes yet.</span>`}</section>`;
-}
-function contactBody(c) {
-  const deals = S.deals.filter((d) => d.contact_id === c.id);
-  return h`<dl class="kv"><dt>Email</dt><dd>${c.email ? h`<a href="mailto:${c.email}">${c.email}</a>` : dash}</dd>
-    <dt>Phone</dt><dd>${c.phone ? h`<a href="tel:${c.phone}">${c.phone}</a>` : dash}</dd>
-    <dt>Company</dt><dd>${c.account || dash}</dd><dt>Job title</dt><dd>${c.job_title || dash}</dd>
-    <dt>Owner</dt><dd>${team(c.owner_id)}</dd><dt>Visibility</dt><dd>${c.is_public ? 'Visible to contractors' : 'Employees only'}</dd>
-    <dt>Last change</dt><dd>${viaMark(c)} ${c.updated_at ? ago(c.updated_at) + ' by ' + team(c.updated_by) + (c.via === 'mcp_agent' ? "'s agent" : '') : dash}</dd></dl>
-    ${perm('deals:read') ? h`<section class="sec"><h3>Deals</h3>${deals.length ? h`<div class="mini">${deals.map(dealMini)}</div>` : h`<span class="mute">No deals linked to this contact.</span>`}</section>` : ''}
-    ${relSections('contacts', c)}`;
-}
-function dealBody(d) {
-  const c = d.contact_id && contact(d.contact_id), prob = S.meta.probability[d.stage] ?? 0;
-  return h`${d.canEdit ? h`<div class="f"><label for="dStage">Stage</label>${sel('dStage', 'deal-stage', S.meta.stages.map((x) => [x, x]), d.stage, 'Deal stage', `data-id="${d.id}"`)}</div>` : ''}
-    <dl class="kv"><dt>Amount</dt><dd><b>${money(d.amount)}</b> <span class="mute">· ${prob}% likely, ${money(Math.round(d.amount * prob / 100))} weighted</span></dd>
-    <dt>Expected close</dt><dd>${d.close_date ? fmtDate(d.close_date) : dash}</dd><dt>Company</dt><dd>${d.account || dash}</dd>
-    <dt>Contact</dt><dd>${c ? h`<button class="linkbtn" data-act="open-contact" data-id="${c.id}">${c.name}</button>` : d.contact_email ? d.contact_email : dash}</dd>
-    <dt>Owner</dt><dd>${team(d.owner_id)}</dd>
-    <dt>Last change</dt><dd>${viaMark(d)} ${d.updated_at ? ago(d.updated_at) + ' by ' + team(d.updated_by) + (d.via === 'mcp_agent' ? "'s agent" : '') : dash}</dd></dl>
-    ${relSections('deals', d)}`;
-}
-
-/* ---------- forms ---------- */
-const contactOpts = () => [['', 'No linked contact'], ...(perm('contacts:read') ? S.contacts.map((c) => [String(c.id), c.name + (c.account ? ' · ' + c.account : '')]) : [])];
-const dealOpts = () => [['', 'No linked deal'], ...(perm('deals:read') ? S.deals.map((d) => [String(d.id), d.name]) : [])];
-const ownerField = (cur) => (S.can.assignOwner ? [{ name: 'owner_id', label: 'Owner', type: 'select', options: S.team.map((t) => [t.id, t.name]), value: cur || S.me.id, half: true }] : []);
-async function save(path, body, msg) { const r = await api(path, body); if (r.ok) toast(msg); await refresh({ force: true }); return r; }
-
-function contactForm(c) {
-  const edit = !!c;
-  openForm({
-    title: edit ? 'Edit contact' : 'New contact', submit: edit ? 'Save changes' : 'Create contact',
-    fields: [
-      { name: 'name', label: 'Full name', required: true, value: c?.name, max: 120 },
-      { name: 'email', label: 'Email', type: 'email', value: c?.email, half: true }, { name: 'phone', label: 'Phone', type: 'tel', value: c?.phone, half: true },
-      { name: 'job_title', label: 'Job title', value: c?.job_title, half: true }, { name: 'account', label: 'Company', value: c?.account, half: true },
-      { name: 'status', label: 'Status', type: 'select', options: S.meta.statuses.map((x) => [x, x]), value: c?.status || 'Lead', half: true }, ...ownerField(c?.owner_id),
-      { name: 'is_public', label: 'Visible to contractors', type: 'checkbox', value: !!c?.is_public },
-    ],
-    extra: edit && c.canDelete ? h`<button type="button" class="btn danger" data-act="del-contact" data-id="${c.id}">Delete</button>` : '',
-    onSubmit: (d) => edit ? save('/api/contacts/update', { id: c.id, ...d }, 'Contact saved') : save('/api/contacts/create', d, 'Contact created'),
-  });
-}
-function dealForm(d, preset = {}) {
-  const edit = !!d;
-  openForm({
-    title: edit ? 'Edit deal' : 'New deal', submit: edit ? 'Save changes' : 'Create deal',
-    fields: [
-      { name: 'name', label: 'Deal name', required: true, value: d?.name, max: 200 },
-      { name: 'account', label: 'Company', value: d?.account, half: true }, { name: 'amount', label: 'Amount (USD)', type: 'number', min: 0, value: d?.amount ?? '', half: true },
-      { name: 'stage', label: 'Stage', type: 'select', options: S.meta.stages.map((x) => [x, x]), value: d?.stage || 'Prospecting', half: true }, { name: 'close_date', label: 'Expected close', type: 'date', value: d?.close_date || '', half: true },
-      { name: 'contact_id', label: 'Contact', type: 'select', options: contactOpts(), value: String(d?.contact_id ?? preset.contact_id ?? '') }, ...ownerField(d?.owner_id),
-    ],
-    extra: edit && d.canDelete ? h`<button type="button" class="btn danger" data-act="del-deal" data-id="${d.id}">Delete</button>` : '',
-    onSubmit: (x) => {
-      const body = { ...x, contact_id: x.contact_id ? Number(x.contact_id) : null, amount: Number(x.amount || 0) };
-      if (!edit) { if (!body.account) delete body.account; if (!body.close_date) delete body.close_date; }
-      return edit ? save('/api/deals/update', { id: d.id, ...body }, 'Deal saved') : save('/api/deals/create', body, 'Deal created');
-    },
-  });
-}
-function taskForm(t, preset = {}) {
-  const edit = !!t;
-  openForm({
-    title: edit ? 'Edit task' : 'New task', submit: edit ? 'Save changes' : 'Create task',
-    fields: [
-      { name: 'title', label: 'What needs doing?', required: true, value: t?.title, max: 200 }, { name: 'due_date', label: 'Due date', type: 'date', value: t?.due_date || '', half: true }, ...ownerField(t?.owner_id),
-      ...(perm('contacts:read') ? [{ name: 'contact_id', label: 'Contact', type: 'select', options: contactOpts(), value: String(t?.contact_id ?? preset.contact_id ?? '') }] : []),
-      ...(perm('deals:read') ? [{ name: 'deal_id', label: 'Deal', type: 'select', options: dealOpts(), value: String(t?.deal_id ?? preset.deal_id ?? '') }] : []),
-    ],
-    extra: edit && t.canDelete ? h`<button type="button" class="btn danger" data-act="del-task" data-id="${t.id}">Delete</button>` : '',
-    onSubmit: (x) => {
-      const body = { ...x }; if ('contact_id' in x) body.contact_id = x.contact_id ? Number(x.contact_id) : null; if ('deal_id' in x) body.deal_id = x.deal_id ? Number(x.deal_id) : null;
-      return edit ? save('/api/tasks/update', { id: t.id, ...body }, 'Task saved') : save('/api/tasks/create', body, 'Task created');
-    },
-  });
-}
-
-/* ---------- CSV import ---------- */
-function parseCsv(text) {
-  const rows = []; let row = [], cell = '', q = false;
-  const end = () => { row.push(cell); cell = ''; if (row.some((x) => x.trim() !== '')) rows.push(row); row = []; };
-  text = text.replace(/^\uFEFF/, '');
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; end(); } else cell += c;
-  }
-  if (cell !== '' || row.length) end();
-  return rows;
-}
-const COLS = { name: 'name', fullname: 'name', contactname: 'name', email: 'email', emailaddress: 'email', phone: 'phone', telephone: 'phone', mobile: 'phone', jobtitle: 'job_title', title: 'job_title', position: 'job_title', account: 'account', company: 'account', organization: 'account', organisation: 'account', status: 'status' };
-function importForm() {
-  openForm({
-    title: 'Import contacts', submit: 'Import', intro: 'Choose a CSV file with a header row. Recognised columns: name, email, phone, job title, company, status. Contacts whose email already exists are skipped.',
-    fields: [{ name: 'file', label: 'CSV file', type: 'file', accept: '.csv,text/csv', required: true }],
-    onSubmit: async (d) => {
-      const rows = parseCsv(await d.file.text());
-      if (rows.length < 2) return { ok: false, error: 'The file needs a header row and at least one contact.' };
-      const keys = rows[0].map((x) => COLS[x.toLowerCase().replace(/[^a-z]/g, '')]);
-      if (!keys.includes('name')) return { ok: false, error: 'No "name" column found in the header row.' };
-      const items = rows.slice(1).map((r) => { const o = {}; keys.forEach((k, i) => { if (k && r[i] !== undefined && r[i].trim() !== '') o[k] = r[i].trim(); }); return o; });
-      const r = await api('/api/contacts/import', { rows: items });
-      await refresh({ force: true });
-      if (!r.ok) return r;
-      const sk = r.data.skipped;
-      toast(`Imported ${plural(r.data.created, 'contact')}${sk.length ? `, skipped ${sk.length} (first: row ${sk[0].row}, ${sk[0].error})` : ''}`, !r.data.created);
-      return { ok: true };
-    },
-  });
-}
-
-/* ---------- views ---------- */
-const VIEWS = {};
-const pageHead = (title, sub, acts = '') => h`<div class="page-h"><div><h1>${title}</h1><div class="sub">${sub}</div></div><div class="acts">${acts}</div></div>`;
-const newBtns = () => h`${S.can.createTask ? h`<button class="btn" data-act="new-task">${ico('plus')} Task</button>` : ''}${S.can.createContact ? h`<button class="btn" data-act="new-contact">${ico('plus')} Contact</button>` : ''}${S.can.createDeal ? h`<button class="btn primary" data-act="new-deal">${ico('plus')} Deal</button>` : ''}`;
-const sum = (l, w = () => 1) => l.reduce((t, d) => t + Number(d.amount || 0) * w(d), 0);
-const isOpen = (d) => !d.stage.startsWith('Closed');
-
-VIEWS.home = {
-  bar: () => { const hr = new Date().getHours(); return pageHead(`${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}, ${S.me.name.split(' ')[0]}`, todayLabel(), newBtns()); },
-  body: () => {
-    const open = S.deals.filter(isOpen), td = localToday(), mine = S.tasks.filter((t) => !t.done && t.owner_id === S.me.id);
-    const overdue = mine.filter((t) => t.due_date && t.due_date < td).length, dueNow = mine.filter((t) => t.due_date && t.due_date <= td).length;
-    const ledger = perm('deals:read') ? h`<div class="ledger"><div><b>${moneyShort(sum(open))}</b><span>Open pipeline, ${plural(open.length, 'deal')}</span></div>
-      <div><b>${moneyShort(sum(open, (d) => (S.meta.probability[d.stage] || 0) / 100))}</b><span>Weighted forecast</span></div>
-      <div><b>${moneyShort(sum(S.deals.filter((d) => d.stage === 'Closed Won')))}</b><span>Closed won</span></div>
-      <div><b>${dueNow}</b><span>${perm('tasks:read') ? `Your tasks due${overdue ? `, ${overdue} overdue` : ''}` : 'Tasks'}</span></div></div>` : '';
-    const maxV = Math.max(1, ...S.meta.stages.map((s) => sum(S.deals.filter((d) => d.stage === s))));
-    const stages = perm('deals:read') ? h`<section class="panel"><header><h2>Pipeline by stage</h2><button class="btn sm" data-act="goto" data-to="pipeline">Open board</button></header><div class="pad bars">
-      ${S.meta.stages.map((s) => { const l = S.deals.filter((d) => d.stage === s); return h`<div class="bar-r"><span>${s} <span class="mute">${l.length}</span></span><div class="bar-t"><i style="width:${Math.round(sum(l) / maxV * 100)}%;background:${STAGES_COLOR[s]}"></i></div><b class="right">${moneyShort(sum(l))}</b></div>`; })}</div></section>` : '';
-    const soon = open.filter((d) => d.close_date).sort((a, b) => a.close_date.localeCompare(b.close_date)).slice(0, 5);
-    const closing = perm('deals:read') ? h`<section class="panel"><header><h2>Closing soon</h2></header>${soon.length ? h`<div class="list">${soon.map((d) => h`<div><div class="grow"><button class="linkbtn" data-act="open-deal" data-id="${d.id}">${d.name}</button><small>${d.account || ''}</small></div><span class="due ${d.close_date < td ? 'over' : ''}">${fmtDate(d.close_date)}</span><b>${money(d.amount)}</b></div>`)}</div>` : empty('Nothing has a close date', 'Add an expected close date to a deal and it will show up here.')}</section>` : '';
-    const tasks = perm('tasks:read') ? h`<section class="panel"><header><h2>Your open tasks</h2><button class="btn sm" data-act="goto" data-to="tasks">All tasks</button></header>${mine.length ? h`<div class="list">${mine.slice(0, 6).map((t) => taskRow(t))}</div>` : empty('You are all caught up', S.can.createTask ? 'Add a task to keep follow-ups from slipping.' : 'No tasks are assigned to you.')}</section>` : '';
-    const feed = h`<section class="panel"><header><h2>Recent activity</h2><button class="btn sm" data-act="goto" data-to="activity">See all</button></header>${S.audit.length ? h`<div class="feed">${S.audit.slice(0, 7).map(auditLine)}</div>` : empty('No activity yet', 'Changes made by you or your agent will appear here.')}</section>`;
-    if (!ledger.s && !stages.s && !tasks.s) return h`<div class="panel">${empty('Welcome', 'Your role can view contacts. Open the Contacts tab to get started.')}</div>${feed}`;
-    return h`${ledger}<div class="grid2"><div class="stack">${stages}${closing}</div><div class="stack">${tasks}${feed}</div></div>`;
-  },
-};
-function auditLine(a) {
-  const web = a.channel === 'web_ui', who = S.me.role === 'admin' ? team(a.user_id) + (web ? '' : "'s agent") : web ? 'You' : 'Your agent';
-  return h`<div><span style="padding-top:6px">${web ? human : agent}</span><div><span>${a.detail}</span><br><small>${who} · <span title="${fullTime(a.ts)}">${ago(a.ts)}</span></small></div>${a.allowed ? '' : h`<span class="pill bad">Denied</span>`}</div>`;
-}
-
-const filterDeals = () => S.deals.filter((d) => {
-  const f = F.pipeline, q = f.q.toLowerCase();
-  return (!q || [d.name, d.account, d.contact_email].some((x) => String(x || '').toLowerCase().includes(q))) && (!f.owner || (f.owner === 'me' ? d.owner_id === S.me.id : d.owner_id === f.owner));
-});
-const dealCard = (d) => h`<article class="deal" ${d.canEdit ? raw('draggable="true"') : ''} role="button" tabindex="0" data-act="open-deal" data-id="${d.id}"><div class="n">${d.name}</div><div class="a">${d.account || 'No account'}</div>
-  <div class="f"><b title="${money(d.amount)}">${moneyShort(d.amount)}</b><span class="mute" title="${d.close_date ? 'Expected close ' + fmtDate(d.close_date) : ''}">${fmtShort(d.close_date)}</span><span class="sp"></span>${viaMark(d)}<span class="av sm" title="${team(d.owner_id)}">${ini(team(d.owner_id))}</span></div></article>`;
-VIEWS.pipeline = {
-  bar: () => h`${pageHead('Pipeline', 'Drag a card to change its stage, or open it to edit.', h`${S.can.createDeal ? h`<button class="btn primary" data-act="new-deal">${ico('plus')} New deal</button>` : ''}`)}
-    <div class="toolbar">${searchBox('pipeline', 'Search deals')}${sel('pOwner', 'pipe-owner', ownerOpts(true), F.pipeline.owner, 'Filter by owner')}
-    <div class="seg" role="group" aria-label="View"><button data-act="pipe-mode" data-mode="board" aria-pressed="${F.pipeline.mode === 'board'}">Board</button><button data-act="pipe-mode" data-mode="list" aria-pressed="${F.pipeline.mode === 'list'}">List</button></div>
-    <span class="grow"></span><a class="btn" href="/api/export/deals.csv" download>${ico('down')} Export</a></div>`,
-  body: () => {
-    const l = filterDeals();
-    if (!S.deals.length) return h`<div class="panel">${empty('No deals yet', S.can.createDeal ? 'Create your first deal to start tracking the pipeline.' : 'There are no deals to show.')}</div>`;
-    if (F.pipeline.mode === 'list') return h`<div class="panel tw"><table><thead><tr><th>Deal</th><th>Stage</th><th class="right">Amount</th><th>Expected close</th><th>Owner</th><th></th></tr></thead><tbody>
-      ${l.map((d) => h`<tr class="click" data-act="open-deal" data-id="${d.id}"><td><div class="cell-main"><div><b>${d.name}</b><small>${d.account || ''}</small></div></div></td><td>${stagePill(d.stage)}</td><td class="right">${money(d.amount)}</td><td>${d.close_date ? fmtDate(d.close_date) : ''}</td><td>${team(d.owner_id)}</td><td>${viaMark(d)}</td></tr>`)}</tbody></table>${l.length ? '' : empty('No matching deals', 'Try a different search or owner.')}</div>`;
-    return h`<div class="board">${S.meta.stages.map((s) => { const c = l.filter((d) => d.stage === s); return h`<section class="col" data-stage="${s}" style="--c:${STAGES_COLOR[s]}" aria-label="${s}"><h3>${s} <small>${c.length} · ${moneyShort(sum(c))}</small></h3>${c.map(dealCard)}</section>`; })}</div>`;
-  },
-};
-
-const filterContacts = () => {
-  const f = F.contacts, q = f.q.toLowerCase();
-  const l = S.contacts.filter((c) => (!q || [c.name, c.email, c.account, c.phone, c.job_title].some((x) => String(x || '').toLowerCase().includes(q))) && (!f.status || c.status === f.status) && (!f.owner || (f.owner === 'me' ? c.owner_id === S.me.id : c.owner_id === f.owner)));
-  const key = { name: (c) => c.name, account: (c) => c.account || '', status: (c) => c.status || '', owner: (c) => team(c.owner_id), updated: (c) => c.updated_at || '' }[f.sort];
-  return l.sort((a, b) => String(key(a)).localeCompare(String(key(b)), undefined, { sensitivity: 'base' }) * f.dir);
-};
-const th = (key, label) => h`<th aria-sort="${F.contacts.sort === key ? (F.contacts.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button data-act="sort" data-key="${key}">${label} ${F.contacts.sort === key ? (F.contacts.dir > 0 ? '▲' : '▼') : ''}</button></th>`;
-VIEWS.contacts = {
-  bar: () => h`${pageHead('Contacts', 'The people you sell to.', h`${S.can.createContact ? h`<button class="btn" data-act="import">${ico('up')} Import</button>` : ''}<a class="btn" href="/api/export/contacts.csv" download>${ico('down')} Export</a>${S.can.createContact ? h`<button class="btn primary" data-act="new-contact">${ico('plus')} New contact</button>` : ''}`)}
-    <div class="toolbar">${searchBox('contacts', 'Search contacts')}${sel('cStatus', 'c-status', [['', 'Any status'], ...S.meta.statuses.map((x) => [x, x])], F.contacts.status, 'Filter by status')}${sel('cOwner', 'c-owner', ownerOpts(true), F.contacts.owner, 'Filter by owner')}</div>`,
-  body: () => {
-    const l = filterContacts();
-    if (!S.contacts.length) return h`<div class="panel">${empty('No contacts yet', S.can.createContact ? 'Add your first contact, or import a CSV.' : 'There are no contacts you can see.')}</div>`;
-    return h`<p class="mute" style="margin:0 0 8px">${plural(l.length, 'contact')}${l.length !== S.contacts.length ? ' of ' + S.contacts.length : ''}</p><div class="panel tw"><table><thead><tr>${th('name', 'Name')}${th('account', 'Company')}<th>Email</th><th>Phone</th>${th('status', 'Status')}${th('owner', 'Owner')}${th('updated', 'Updated')}</tr></thead><tbody>
-      ${l.map((c) => h`<tr class="click" data-act="open-contact" data-id="${c.id}"><td><div class="cell-main"><span class="av sm">${ini(c.name)}</span><div><b>${c.name}</b>${c.job_title ? h`<small>${c.job_title}</small>` : ''}</div></div></td><td>${c.account}</td><td>${c.email}</td><td class="nowrap">${c.phone || ''}</td><td>${statusPill(c.status)}</td><td>${team(c.owner_id)}</td><td class="nowrap mute">${viaMark(c)} ${ago(c.updated_at)}</td></tr>`)}</tbody></table>${l.length ? '' : empty('No matching contacts', 'Try a different search or filter.')}</div>`;
-  },
-};
-
-VIEWS.tasks = {
-  bar: () => h`${pageHead('Tasks', 'Follow-ups that keep deals moving.')}
-    ${S.can.createTask ? h`<div class="toolbar"><div style="flex:1;min-width:220px"><input type="text" id="qt" placeholder="Add a task and press Enter" aria-label="New task title" data-in="qt-key" maxlength="200"></div><input type="date" id="qd" aria-label="Due date" style="width:auto"><button class="btn primary" data-act="quick-task">${ico('plus')} Add</button></div>` : ''}
-    <div class="toolbar">${searchBox('tasks', 'Search tasks')}${sel('tOwner', 't-owner', ownerOpts(true), F.tasks.owner, 'Filter by owner')}<label class="f check" style="margin:0"><input type="checkbox" data-ch="t-done" ${F.tasks.showDone ? raw('checked') : ''}> Show completed</label></div>`,
-  body: () => {
-    const f = F.tasks, q = f.q.toLowerCase(), td = localToday(), in7 = new Date(Date.now() + 7 * 864e5).toLocaleDateString('en-CA');
-    const l = S.tasks.filter((t) => (!q || t.title.toLowerCase().includes(q)) && (!f.owner || (f.owner === 'me' ? t.owner_id === S.me.id : t.owner_id === f.owner)));
-    const open = l.filter((t) => !t.done), groups = [
-      ['Overdue', open.filter((t) => t.due_date && t.due_date < td)], ['Today', open.filter((t) => t.due_date === td)], ['Next 7 days', open.filter((t) => t.due_date > td && t.due_date <= in7)],
-      ['Later', open.filter((t) => t.due_date > in7)], ['No date', open.filter((t) => !t.due_date)], ...(f.showDone ? [['Completed', l.filter((t) => t.done)]] : []),
-    ].filter((g) => g[1].length);
-    if (!groups.length) return h`<div class="panel">${empty(S.tasks.length ? 'Nothing to show' : 'No tasks yet', S.tasks.length ? 'Change the filters to see more.' : 'Add a task above to get started.')}</div>`;
-    return h`<div class="panel">${groups.map(([name, items]) => h`<div class="group-h">${name} <small>${items.length}</small></div><div class="list">${items.map((t) => taskRow(t, { who: !f.owner || f.owner !== 'me' }))}</div>`)}</div>`;
-  },
-};
-
-VIEWS.activity = {
-  bar: () => h`${pageHead('Activity', S.me.role === 'admin' ? 'Everything people and their agents did, including refused requests.' : 'What you and your agent did, including refused requests.')}
-    <div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['web', 'You'], ['agent', 'Agents'], ['denied', 'Denied']].map(([k, l]) => h`<button data-act="act-filter" data-kind="${k}" aria-pressed="${F.activity.kind === k}">${l}</button>`)}</div>
-    <span class="grow"></span><div class="legend"><span>${human} Done in the app</span><span>${agent} Done by an agent</span></div></div>`,
-  body: () => {
-    const k = F.activity.kind, l = S.audit.filter((a) => k === 'all' || (k === 'web' && a.channel === 'web_ui') || (k === 'agent' && a.channel !== 'web_ui') || (k === 'denied' && !a.allowed));
-    return h`<div class="panel">${l.length ? h`<div class="feed">${l.map(auditLine)}</div>` : empty('No activity to show', 'Actions taken in the app or by an agent will be listed here.')}</div>`;
-  },
-};
-
-VIEWS.agents = {
-  bar: () => pageHead('Agents', 'Connect an AI assistant that works inside your permissions.'),
-  body: () => {
-    const url = location.origin + '/mcp';
-    const connect = h`<section class="panel"><header><h2>Connect an agent</h2></header><div class="pad stack" style="gap:12px">
-      <p style="margin:0">Add this server URL to any MCP client, such as Claude, Cursor or the MCP Inspector. You will sign in and choose what the agent may do.</p>
-      <div class="url-row"><span class="code">${url}</span><button class="btn" data-act="copy-mcp">Copy URL</button><a class="btn" href="/client" target="_blank" rel="noopener">Open test client</a></div></div></section>`;
-    if (!ACC) return h`${connect}<p class="mute">Loading…</p>`;
-    const grants = ACC.grants || [], admin = S.me.role === 'admin';
-    const gl = h`<section class="panel"><header><h2>Connected agents</h2></header>${grants.length ? h`<div class="list">${grants.map((g, i) => h`<div><span>${agent}</span><div class="grow"><span class="t">${g.client}</span><small>${admin ? team(g.userId) + ' · ' : ''}${plural(g.scopes.length, 'permission')}${g.created ? ' · connected ' + ago(new Date(g.created * 1000).toISOString()) : ''}</small></div><button class="btn sm danger" data-act="revoke" data-i="${i}">Disconnect</button></div>`)}</div>` : empty('No agents connected', 'Agents you approve will be listed here so you can disconnect them at any time.')}</section>`;
-    const matrix = h`<section class="panel"><header><h2>What you and your agent can do</h2></header><div class="tw"><table class="roles-t"><thead><tr><th>Action</th><th>${human} You, in the app</th><th>${agent} An agent for you</th></tr></thead><tbody>
-      ${S.groups.map((g) => h`<tr class="gh"><td colspan="3">${g.label}</td></tr>${g.actions.map((a) => { const p = S.perms.find((x) => x.action === a); return h`<tr><td>${p.label}</td><td>${p.web ? h`<span class="pill ok">Allowed</span>` : h`<span class="pill">Not allowed</span>`}</td><td>${p.mcp ? h`<span class="pill agent">Can be granted</span>` : h`<span class="pill">Blocked by policy</span>`}</td></tr>`; })}`)}</tbody></table></div>
-      <div class="pad mute">An agent can never do more than you can. You choose what to grant when you connect, and an administrator sets the ceiling. Edits and deletes are limited to records you own${S.me.role === 'admin' ? '' : ', unless you are an admin'}.</div></section>`;
-    return h`<div class="stack">${connect}${gl}${matrix}</div>`;
-  },
-};
-
-const roleLabel = (r) => r.replace('_', ' ');
-function userForm(u) {
-  const edit = !!u, roles = (ACC?.roles || []).map((r) => [r.role, roleLabel(r.role)]);
-  openForm({
-    title: edit ? `Edit ${u.name}` : 'Add user', submit: edit ? 'Save changes' : 'Add user',
-    intro: edit ? `Username: ${u.id}${u.locked ? '. This account is locked after failed sign-ins; saving unlocks it.' : ''}` : '',
-    fields: [
-      ...(edit ? [] : [{ name: 'id', label: 'Username', required: true, hint: '2 to 20 lowercase letters, digits or underscores. This cannot be changed later.', auto: 'off', max: 20 }]),
-      { name: 'name', label: 'Full name', required: true, value: u?.name, half: true, max: 80 }, { name: 'title', label: 'Job title', value: u?.title, half: true, max: 80 },
-      { name: 'role', label: 'Role', type: 'select', options: roles, value: u?.role || 'sales_rep' },
-      { name: 'password', label: edit ? 'New password' : 'Password', type: 'password', required: !edit, hint: edit ? 'Leave blank to keep the current password. Changing it signs the user out and disconnects their agents.' : 'At least 8 characters.', auto: 'new-password' },
-      ...(edit ? [{ name: 'active', label: 'Account is active', type: 'checkbox', value: !!u.active }, { name: 'agent_enabled', label: 'Allow this user to connect AI agents', type: 'checkbox', value: !!u.agent_enabled }] : []),
-    ],
-    extra: edit && u.id !== S.me.id ? h`<button type="button" class="btn danger" data-act="del-user" data-id="${u.id}">Delete user</button>` : '',
-    onSubmit: async (d) => {
-      const body = edit ? { id: u.id, name: d.name, title: d.title, role: d.role, active: +d.active, agent_enabled: +d.agent_enabled } : { create: true, ...d };
-      if (edit && d.password) body.password = d.password;
-      const r = await api('/api/admin/user', body); if (r.ok) toast(edit ? 'User saved' : 'User added'); await refresh({ access: true, force: true }); return r;
-    },
-  });
-}
-VIEWS.admin = {
-  bar: () => pageHead('Admin', 'People, roles and what agents may hold.', h`<button class="btn primary" data-act="add-user">${ico('plus')} Add user</button>`),
-  body: () => {
-    if (!ACC || !ACC.users) return h`<p class="mute">Loading…</p>`;
-    const users = h`<section class="panel"><header><h2>Users</h2></header><div class="tw"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Agents</th><th>Owns</th><th></th></tr></thead><tbody>
-      ${ACC.users.map((u) => h`<tr><td><div class="cell-main"><span class="av sm">${ini(u.name)}</span><div><b>${u.name}</b><small>${u.id}${u.title ? ' · ' + u.title : ''}</small></div></div></td><td><span class="pill">${roleLabel(u.role)}</span></td>
-        <td>${u.locked ? h`<span class="pill bad">Locked</span>` : u.active ? h`<span class="pill ok">Active</span>` : h`<span class="pill">Disabled</span>`}</td><td>${u.agent_enabled ? 'Allowed' : h`<span class="mute">Off</span>`}</td>
-        <td class="mute nowrap">${['contacts', 'deals', 'tasks'].filter((k) => u.owned[k]).map((k) => `${u.owned[k]} ${k}`).join(', ') || 'Nothing'}</td><td class="right nowrap"><button class="btn sm" data-act="edit-user" data-id="${u.id}">Edit</button></td></tr>`)}</tbody></table></div></section>`;
-    const role = ACC.roles.find((r) => r.role === roleTab) || ACC.roles[0];
-    const roles = h`<section class="panel"><header><h2>Role permissions</h2></header><div class="pad stack" style="gap:12px"><div class="seg" role="group" aria-label="Role">${ACC.roles.map((r) => h`<button data-act="role-tab" data-role="${r.role}" aria-pressed="${r.role === role.role}">${roleLabel(r.role)}</button>`)}</div>
-      <p class="mute" style="margin:0">In the app: what people with this role can do. Agent ceiling: the most an agent acting for them may ever hold. Changes apply immediately, even to agents that are already connected.</p></div>
-      <div class="tw"><table class="roles-t"><thead><tr><th>Action</th><th>In the app</th><th>Agent ceiling</th></tr></thead><tbody>
-      ${ACC.groups.map((g) => h`<tr class="gh"><td colspan="3">${g.label}</td></tr>${g.actions.map((a) => { const m = ACC.actions.find((x) => x.action === a), on = role.perms.includes(a); return h`<tr><td>${m.label}</td><td><input type="checkbox" data-ch="role-perm" data-role="${role.role}" data-action="${a}" aria-label="${m.label} in the app" ${on ? raw('checked') : ''}></td><td><input type="checkbox" data-ch="role-agent" data-role="${role.role}" data-scope="${m.scope}" aria-label="${m.label} for agents" ${role.agent.includes(m.scope) ? raw('checked') : ''} ${on ? '' : raw('disabled')}></td></tr>`; })}`)}</tbody></table></div></section>`;
-    return h`<div class="stack">${users}${roles}</div>`;
-  },
-};
-
-/* ---------- render ---------- */
-function render(barToo = false) {
-  if (!S) return;
-  put($('#tabs'), NAV.filter((n) => n[2]()).map(([id, label]) => h`<a class="tab" href="#${id}" ${id === view ? raw('aria-current="page"') : ''}>${label}</a>`));
-  $('#av').textContent = ini(S.me.name);
-  put($('#who'), h`${S.me.name}<small>${roleLabel(S.me.role)}</small>`);
-  $('#resetBtn').hidden = S.me.role !== 'admin';
-  document.title = (view === 'home' ? 'Today' : view[0].toUpperCase() + view.slice(1)) + ' · Acme CRM';
-  const V = VIEWS[view], board = $('.board'), x = board ? board.scrollLeft : 0, bar = $('#bar');
-  if (barToo || !bar.innerHTML) put(bar, V.bar());
-  put($('#body'), V.body());
-  const nb = $('.board'); if (nb) nb.scrollLeft = x;
-  syncDrawer();
-}
-
-/* ---------- actions ---------- */
-const bodyOnly = () => put($('#body'), VIEWS[view].body());
-const find = { contacts: contact, deals: deal, tasks: (id) => S.tasks.find((t) => t.id === id) };
-ACT.goto = (el) => go(el.dataset.to);
-ACT['open-contact'] = (el) => openRecord('contacts', +el.dataset.id);
-ACT['open-deal'] = (el) => openRecord('deals', +el.dataset.id);
-ACT['new-contact'] = () => contactForm();
-ACT['new-deal'] = () => dealForm();
-ACT['new-task'] = (el) => taskForm(null, JSON.parse(el.dataset.link || '{}'));
-ACT['edit-contact'] = (el) => contactForm(contact(+el.dataset.id));
-ACT['edit-deal'] = (el) => dealForm(deal(+el.dataset.id));
-ACT['edit-task'] = (el) => taskForm(find.tasks(+el.dataset.id));
-ACT.import = () => importForm();
-
-const REMOVE = {
-  contacts: { path: '/api/contacts/delete', label: 'contact', note: 'Its deals and tasks stay, but lose the link to this contact.' },
-  deals: { path: '/api/deals/delete', label: 'deal', note: 'Notes that belong only to this deal are removed, and its tasks stay but lose the link.' },
-  tasks: { path: '/api/tasks/delete', label: 'task', note: '' },
-};
-async function removeRecord(kind, id) {
-  const cfg = REMOVE[kind], r = find[kind](id); if (!r) return;
-  const yes = await confirmBox({ title: `Delete ${cfg.label} "${r.name || r.title}"?`, body: `${cfg.note} This cannot be undone.`.trim(), confirm: `Delete ${cfg.label}` });
-  if (!yes) return;
-  if ($('#formDlg').open) $('#formDlg').close();
-  if (rec && rec.type === kind && rec.id === id) closeRecord();
-  await mutate(cfg.path, { id }, cfg.label[0].toUpperCase() + cfg.label.slice(1) + ' deleted');
-}
-ACT['del-contact'] = (el) => removeRecord('contacts', +el.dataset.id);
-ACT['del-deal'] = (el) => removeRecord('deals', +el.dataset.id);
-ACT['del-task'] = (el) => removeRecord('tasks', +el.dataset.id);
-ACT['del-note'] = async (el) => {
-  if (!(await confirmBox({ title: 'Delete this note?', body: 'This cannot be undone.', confirm: 'Delete note' }))) return;
-  await mutate('/api/notes/delete', { id: +el.dataset.id }, 'Note deleted');
-};
-ACT['add-note'] = async () => {
-  const ta = $('#noteText'), body = ta.value.trim(); if (!body) { ta.focus(); return; }
-  const r = await mutate('/api/notes/create', { body, confidential: !!$('#noteConf')?.checked, [rec.type === 'deals' ? 'deal_id' : 'contact_id']: rec.id }, 'Note added');
-  if (r.ok) { ta.value = ''; const c = $('#noteConf'); if (c) c.checked = false; }
-};
-ACT['quick-task'] = async () => {
-  const t = $('#qt'), title = t.value.trim(); if (!title) { t.focus(); return; }
-  const r = await mutate('/api/tasks/create', { title, due_date: $('#qd').value || undefined }, 'Task added');
-  if (r.ok) { t.value = ''; $('#qd').value = ''; } t.focus();
-};
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'qt') { e.preventDefault(); ACT['quick-task'](); } });
-
-ACT.sort = (el) => { const f = F.contacts, k = el.dataset.key; f.dir = f.sort === k ? -f.dir : 1; f.sort = k; bodyOnly(); };
-ACT['pipe-mode'] = (el) => { F.pipeline.mode = el.dataset.mode; put($('#bar'), VIEWS.pipeline.bar()); bodyOnly(); };
-ACT['act-filter'] = (el) => { F.activity.kind = el.dataset.kind; put($('#bar'), VIEWS.activity.bar()); bodyOnly(); };
-for (const k of ['contacts', 'pipeline', 'tasks']) INP['search-' + k] = (el) => { F[k].q = el.value; bodyOnly(); };
-CHG['c-status'] = (el) => { F.contacts.status = el.value; bodyOnly(); };
-CHG['c-owner'] = (el) => { F.contacts.owner = el.value; bodyOnly(); };
-CHG['pipe-owner'] = (el) => { F.pipeline.owner = el.value; bodyOnly(); };
-CHG['t-owner'] = (el) => { F.tasks.owner = el.value; bodyOnly(); };
-CHG['t-done'] = (el) => { F.tasks.showDone = el.checked; bodyOnly(); };
-CHG['task-done'] = (el) => mutate('/api/tasks/update', { id: +el.dataset.id, done: el.checked }, el.checked ? 'Task completed' : 'Task reopened');
-CHG['deal-stage'] = (el) => mutate('/api/deals/stage', { id: +el.dataset.id, stage: el.value }, 'Moved to ' + el.value);
-
-// drag a deal card to another column; touch devices use the stage menu in the deal panel
-let dragId = null;
-document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.deal'); if (!c) return; dragId = +c.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragId)); c.classList.add('drag'); });
-document.addEventListener('dragend', () => { $$('.deal.drag').forEach((x) => x.classList.remove('drag')); $$('.col.over').forEach((x) => x.classList.remove('over')); dragId = null; });
-document.addEventListener('dragover', (e) => { const col = e.target.closest?.('.col'); if (col && dragId) { e.preventDefault(); col.classList.add('over'); } });
-document.addEventListener('dragleave', (e) => { const col = e.target.closest?.('.col'); if (col && !col.contains(e.relatedTarget)) col.classList.remove('over'); });
-document.addEventListener('drop', async (e) => {
-  const col = e.target.closest?.('.col'); if (!col || !dragId) return;
-  e.preventDefault(); col.classList.remove('over');
-  const d = deal(dragId), stage = col.dataset.stage; if (!d || d.stage === stage) return;
-  d.stage = stage; render(); // show the move at once; the server reply corrects it if refused
-  await mutate('/api/deals/stage', { id: d.id, stage }, 'Moved to ' + stage);
-});
-
-// account
-ACT['edit-profile'] = () => { setMenu(false); openForm({ title: 'Edit profile', fields: [{ name: 'name', label: 'Full name', required: true, value: S.me.name, max: 80 }, { name: 'title', label: 'Job title', value: S.me.title, max: 80 }], onSubmit: (d) => save('/api/me/profile', d, 'Profile saved') }); };
-ACT['change-password'] = () => {
-  setMenu(false);
-  openForm({
-    title: 'Change password', submit: 'Change password', intro: 'This signs you out of other browsers and disconnects your agents.',
-    fields: [{ name: 'current', label: 'Current password', type: 'password', required: true, auto: 'current-password' }, { name: 'next', label: 'New password', type: 'password', required: true, hint: 'At least 8 characters.', auto: 'new-password' }, { name: 'again', label: 'Repeat new password', type: 'password', required: true, auto: 'new-password' }],
-    onSubmit: async (d) => d.next !== d.again ? { ok: false, error: 'The new passwords do not match.' } : save('/api/me/password', { current: d.current, next: d.next }, 'Password changed'),
-  });
-};
-ACT['copy-mcp'] = async () => { setMenu(false); const u = location.origin + '/mcp'; try { await navigator.clipboard.writeText(u); toast('Copied ' + u); } catch { toast('Copy did not work. Select the URL and copy it by hand.', true); } };
-ACT.reset = async () => {
-  setMenu(false);
-  if (!(await confirmBox({ title: 'Reset demo data?', body: 'Contacts, deals, tasks, notes and activity return to the sample data, and role permissions return to their defaults. Users and their passwords stay.', confirm: 'Reset data' }))) return;
-  const r = await api('/api/reset', {}); r.ok ? toast('Demo data restored') : toast(r.error, true); await refresh({ access: true, force: true });
-};
-ACT.revoke = async (el) => {
-  const g = ACC.grants[+el.dataset.i];
-  if (!(await confirmBox({ title: `Disconnect ${g.client}?`, body: 'The agent loses access immediately and has to be authorised again.', confirm: 'Disconnect' }))) return;
-  await mutate('/api/grants/revoke', { userId: g.userId, grantId: g.id }, 'Agent disconnected', { access: true });
-};
-
-// admin
-ACT['add-user'] = () => userForm();
-ACT['edit-user'] = (el) => userForm(ACC.users.find((u) => u.id === el.dataset.id));
-ACT['role-tab'] = (el) => { roleTab = el.dataset.role; bodyOnly(); };
-ACT['del-user'] = (el) => {
-  const u = ACC.users.find((x) => x.id === el.dataset.id), owned = Object.entries(u.owned).map(([k, n]) => `${n} ${k}`).join(', ');
-  $('#formDlg').close();
-  openForm({
-    title: `Delete ${u.name}?`, submit: 'Delete user', danger: true,
-    intro: `${owned ? `${u.name} owns ${owned}. ` : ''}Choose who takes over their records. The account is removed and their agents are disconnected. This cannot be undone.`,
-    fields: [{ name: 'reassignTo', label: 'Give their records to', type: 'select', options: ACC.users.filter((x) => x.id !== u.id && x.active).map((x) => [x.id, x.name]), value: S.me.id }],
-    onSubmit: async (d) => { const r = await api('/api/admin/user/delete', { id: u.id, reassignTo: d.reassignTo }); if (r.ok) toast('User deleted'); await refresh({ access: true, force: true }); return r; },
-  });
-};
-async function changeRole(name, edit) {
-  const r = ACC.roles.find((x) => x.role === name); edit(r);
-  const res = await api('/api/admin/role', r); res.ok ? toast('Saved') : toast(res.error, true);
-  await refresh({ access: true, force: true });
-}
-const scopeOf = (a) => ACC.actions.find((x) => x.action === a).scope;
-CHG['role-perm'] = (el) => changeRole(el.dataset.role, (r) => { const a = el.dataset.action; r.perms = r.perms.filter((x) => x !== a); if (el.checked) r.perms.push(a); else r.agent = r.agent.filter((s) => s !== scopeOf(a)); });
-CHG['role-agent'] = (el) => changeRole(el.dataset.role, (r) => { const s = el.dataset.scope; r.agent = r.agent.filter((x) => x !== s); if (el.checked) r.agent.push(s); });
-
-/* ---------- start ---------- */
-refresh({ force: true });
-setInterval(() => {
-  if (document.hidden || view === 'agents' || view === 'admin' || $$('dialog[open]').some((d) => d.id !== 'drawer')) return;
-  refresh().catch(() => {});
-}, 8000);
-</script>
-</body></html>
+:root{--bg:#f6f7fb;--panel:#fff;--ink:#141a2a;--mute:#6b7488;--line:#e6e9f1;--brand:#4f46e5;--brandbg:#eef0ff;--side:#12162b;--agent:#b45309;--agentbg:#fef3e2;--bad:#c2332b;--badbg:#fdecea;--ok:#15803d;--okbg:#e7f6ec;--r:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif;display:flex;min-height:100vh}
+aside.side{width:232px;background:var(--side);color:#c9cee3;padding:20px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:16px;padding:0 8px 18px}.logo i{width:30px;height:30px;border-radius:9px;background:var(--brand);display:grid;place-items:center;font-style:normal}
+.nav{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:9px;cursor:pointer;font-weight:500;color:#aab1cc}
+.nav:hover{background:#1c2140;color:#fff}.nav.on{background:var(--brand);color:#fff}.nav:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.side .sp{flex:1}.side a,.side .ghost{color:#aab1cc;text-decoration:none;padding:8px 12px;border-radius:9px;display:block;font:inherit;background:none;border:0;text-align:left;cursor:pointer;width:100%}.side a:hover,.side .ghost:hover{background:#1c2140;color:#fff}
+.me{display:flex;gap:10px;align-items:center;padding:12px 8px;border-top:1px solid #232a4d;margin-top:8px;color:#fff}
+.av{width:34px;height:34px;border-radius:50%;background:#2c3566;display:grid;place-items:center;font-weight:600;flex:none}.me small{color:#8d95b5;display:block;line-height:1.2}
+.content{flex:1;min-width:0;padding:28px 32px;max-width:1180px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:20px}h1{font-size:22px;margin:0;letter-spacing:-.01em}.top .sub{color:var(--mute)}.top .acts{margin-left:auto;display:flex;gap:8px}
+h2{font-size:15px;margin:0 0 12px}small,.mute{color:var(--mute)}
+button,select,input{font:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 11px;background:#fff;color:var(--ink)}
+button{cursor:pointer;font-weight:500}button:hover{border-color:#c4c9da;background:#fafbff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:18px;overflow-x:auto;box-shadow:0 1px 2px rgba(20,26,42,.04)}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td,th{padding:11px 8px;border-top:1px solid var(--line)}thead th{border-top:0}tr:hover td{background:#fafbff}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:18px}.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}.kpi b{display:block;font-size:24px;letter-spacing:-.02em;margin-top:2px}.kpi span{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px}.web{color:var(--brand);background:var(--brandbg)}.agent{color:var(--agent);background:var(--agentbg)}
+.yes{color:var(--ok)}.no{color:var(--bad)}.st-ok{background:var(--okbg);color:var(--ok)}.st-bad{background:var(--badbg);color:var(--bad)}
+.lock{background:#f3f4f9;border:1px dashed #c4c9da;border-radius:10px;padding:14px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.row input{flex:1;min-width:130px}.row button,#nu~button{background:var(--brand);color:#fff;border-color:var(--brand)}
+.view{display:none}.view.on{display:block}
+#toast{position:fixed;right:20px;bottom:20px;max-width:360px;padding:12px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(20,26,42,.18);font-weight:500}.hidden{display:none!important}
+.t-ok{background:#15803d;color:#fff}.t-bad{background:#c2332b;color:#fff}
+@media(max-width:860px){body{flex-direction:column}aside.side{width:100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap;padding:10px}.logo{padding:0 8px}.side .sp,.me{display:none}.content{padding:18px 14px}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style></head><body>
+<aside class="side"><div class="logo"><i>&#128200;</i>Acme CRM</div>
+<button class="nav on" data-v="pipeline">Pipeline</button><button class="nav" data-v="contacts">Contacts</button><button class="nav" data-v="access">Access</button><button class="nav" data-v="activity">Activity</button><button class="nav hidden" id="navadmin" data-v="admin">Admin</button>
+<div class="sp"></div><a href="/client" target="_blank">MCP client &#8599;</a><button class="ghost" id="copy">Copy MCP server URL</button><button class="ghost" id="reset">Reset demo data</button>
+<form method="post" action="/logout"><button class="ghost">Sign out</button></form>
+<div class="me"><div class="av" id="av"></div><div id="who"></div></div></aside>
+<div class="content">
+<div class="top"><h1 id="title">Pipeline</h1><span class="sub">Same person, different permissions on each channel.</span></div>
+<section class="view on" id="v-pipeline"><div class="kpis" id="kpis"></div>
+<div class="card"><h2>Deals</h2><table><thead><tr><th>Deal</th><th>Amount</th><th>Stage</th><th>Owner</th><th></th></tr></thead><tbody id="deals"></tbody></table></div></section>
+<section class="view" id="v-contacts"><div class="card"><h2>Contacts</h2><table><tbody id="contacts"></tbody></table><div id="newc"></div></div></section>
+<section class="view" id="v-access">
+<div class="card"><h2>Who can do what</h2><table><thead><tr><th>Action</th><th><span class="pill web">Web UI</span></th><th><span class="pill agent">MCP agent</span></th></tr></thead><tbody id="perms"></tbody></table><p class="mute">Agent column is the policy ceiling. Consent can only narrow it.</p></div>
+<div class="card"><h2>Confidential notes</h2><div id="notes"></div></div>
+<div class="card"><h2>Connected agents</h2><table><tbody id="grants"></tbody></table></div></section>
+<section class="view" id="v-activity"><div class="card"><h2>Audit trail</h2><table><tbody id="audit"></tbody></table></div></section>
+<section class="view" id="v-admin"><div id="admin" class="hidden">
+<div class="card"><h2>Users</h2><table><thead><tr><th>User</th><th>Role</th><th>Active</th><th>Agents allowed</th><th></th></tr></thead><tbody id="users"></tbody></table>
+<div class="row"><input id="nu" placeholder="Username"><input id="nn" placeholder="Full name"><input id="np" type="password" placeholder="Password (8+)" autocomplete="new-password"><select id="nr"></select><button onclick="addUser()">Add user</button></div></div>
+<div class="card"><h2>Role permissions and agent scopes</h2><p class="mute">Web: what a person may do. Agent: the most their agent may be granted. Changes apply at once.</p><table id="roles"></table></div></div></section>
+</div><div id="toast" class="hidden"></div>
+<script>
+var STAGES=['Prospecting','Qualified','Proposal','Negotiation','Closed Won','Closed Lost'];
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function toast(m,bad){var t=$('toast');t.textContent=m;t.className=bad?'t-bad':'t-ok';setTimeout(function(){t.className='hidden'},4000)}
+function post(path,body){return fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json()})}
+function act(path,body,msg){post(path,body).then(function(r){r.ok?toast(msg):toast('Denied: '+r.error,true);load()})}
+var A={};var TITLES={pipeline:'Pipeline',contacts:'Contacts',access:'Access',activity:'Activity',admin:'Admin'};
+function show(v){if(!$('v-'+v))v='pipeline';document.querySelectorAll('.view').forEach(function(e){e.classList.toggle('on',e.id==='v-'+v)});document.querySelectorAll('.nav').forEach(function(e){e.classList.toggle('on',e.dataset.v===v)});$('title').textContent=TITLES[v];if(location.hash!=='#'+v)history.replaceState(null,'','#'+v)}
+document.querySelectorAll('.nav').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});show(location.hash.slice(1));
+function stagePill(x){var c=x==='Closed Won'?'st-ok':x==='Closed Lost'?'st-bad':'web';return '<span class="pill '+c+'">'+esc(x)+'</span>'}
+function scopeOf(a){return 'crm:'+({'deals:update':'deals.write','notes:read_confidential':'confidential.read'}[a]||a.replace(':','.'))}
+function loadAccess(){return fetch('/api/access').then(function(r){return r.json()}).then(function(x){A=x;
+ $('grants').innerHTML=x.grants.length?x.grants.map(function(g,i){return '<tr><td>'+esc(g.client)+'</td><td>'+esc(g.userId)+'</td><td><small>'+esc(g.scopes.join(', '))+'</small></td><td><button onclick="revoke('+i+')">Revoke</button></td></tr>'}).join(''):'<tr><td class="mute">No agents connected.</td></tr>';
+ $('admin').className=x.users?'':'hidden';$('navadmin').className=x.users?'nav':'nav hidden';if(!x.users&&location.hash==='#admin')show('pipeline');if(!x.users)return;
+ var names=x.roles.map(function(r){return r.role});
+ function opts(sel){return names.map(function(n){return '<option'+(n===sel?' selected':'')+'>'+n+'</option>'}).join('')}
+ function box(on,attr){return '<input type="checkbox"'+(on?' checked':'')+' '+attr+'>'}
+ $('nr').innerHTML=opts('sales_rep');
+ $('users').innerHTML=x.users.map(function(u){var i="'"+u.id+"'";if(u.fixed)return '<tr><td>'+esc(u.name)+'<br><small>'+esc(u.id)+'</small></td><td>admin</td><td>yes</td><td>'+(u.agent_enabled?'yes':'no')+'</td><td><small class="mute">Fixed: password, role and status cannot be changed</small></td></tr>';return '<tr><td>'+esc(u.name)+'<br><small>'+esc(u.id)+'</small></td><td><select onchange="setUser('+i+',{role:this.value})">'+opts(u.role)+'</select></td><td>'+box(u.active,'onchange="setUser('+i+',{active:+this.checked})"')+'</td><td>'+box(u.agent_enabled,'onchange="setUser('+i+',{agent_enabled:+this.checked})"')+'</td><td><input type="password" id="pw_'+u.id+'" placeholder="New password" autocomplete="new-password"> <button onclick="setUser('+i+',{password:$(\'pw_'+u.id+'\').value})">Set</button></td></tr>'}).join('');
+ $('roles').innerHTML='<tr><th>Action</th>'+names.map(function(n){return '<th>'+n+'</th>'}).join('')+'</tr>'+x.actions.map(function(act_){var scope=scopeOf(act_);return '<tr><td>'+act_+'</td>'+x.roles.map(function(r,i){return '<td><label>'+box(r.perms.indexOf(act_)>-1,'onchange="setRole('+i+',\'perms\',\''+act_+'\',this.checked)"')+' Web</label> <label>'+box(r.agent.indexOf(scope)>-1,'onchange="setRole('+i+',\'agent\',\''+scope+'\',this.checked)"')+' Agent</label></td>'}).join('')+'</tr>'}).join('');
+})}
+function save(path,body){post(path,body).then(function(r){r.ok?toast('Saved'):toast(r.error,true);loadAccess();load()})}
+function setUser(id,change){change.id=id;save('/api/admin/user',change)}
+function addUser(){save('/api/admin/user',{create:true,id:$('nu').value,name:$('nn').value,password:$('np').value,role:$('nr').value})}
+function setRole(i,key,val,on){var r=A.roles[i];r[key]=r[key].filter(function(v){return v!==val});if(on)r[key].push(val);save('/api/admin/role',r)}
+function revoke(i){var g=A.grants[i];save('/api/grants/revoke',{userId:g.userId,grantId:g.id})}
+function addContact(){act('/api/contacts',{name:$('cn').value,email:$('ce').value,account:$('ca').value},'Contact created')}
+$('copy').onclick=function(){navigator.clipboard.writeText(location.origin+'/mcp');toast('Copied '+location.origin+'/mcp')};
+$('reset').onclick=function(){act('/api/reset',{},'Demo data reset')};
+function load(){fetch('/api/state').then(function(r){if(r.status===401){location.href='/login';return new Promise(function(){})}return r.json()}).then(function(s){
+ $('who').innerHTML=esc(s.me.name)+'<small>'+esc(s.me.title)+' &middot; '+esc(s.me.role)+'</small>';$('av').textContent=s.me.name.charAt(0).toUpperCase();var open=s.deals.filter(function(d){return d.stage.indexOf('Closed')<0}),sum=function(a){return a.reduce(function(t,d){return t+Number(d.amount)},0)},denied=s.audit.filter(function(a){return !a.allowed}).length;$('kpis').innerHTML=[['Open pipeline','$'+sum(open).toLocaleString()],['Open deals',open.length],['Contacts',s.contacts.length],['Recent denials',denied]].map(function(k){return '<div class="kpi"><span>'+k[0]+'</span><b>'+k[1]+'</b></div>'}).join('');$('reset').className=s.me.role==='admin'?'ghost':'ghost hidden';
+ $('deals').innerHTML=s.deals.length?s.deals.map(function(d){
+  var stage=d.canEdit?'<select onchange="act(\'/api/deals/stage\',{id:'+d.id+',stage:this.value},\'Stage updated\')">'+STAGES.map(function(x){return '<option'+(x===d.stage?' selected':'')+'>'+x+'</option>'}).join('')+'</select>':stagePill(d.stage);
+  var del=d.canDelete?'<button onclick="act(\'/api/deals/delete\',{id:'+d.id+'},\'Deal deleted\')">Delete</button>':'';
+  return '<tr><td>'+esc(d.name)+'<br><small>'+esc(d.account)+', '+esc(d.contact_email)+'</small></td><td>$'+Number(d.amount).toLocaleString()+'</td><td>'+stage+'</td><td>'+esc(d.owner_id)+'</td><td>'+del+'</td></tr>'}).join(''):'<tr><td colspan="5" class="mute">Your role has no access to deals.</td></tr>';
+ $('contacts').innerHTML=s.contacts.length?s.contacts.map(function(c){return '<tr><td>'+esc(c.name)+'</td><td>'+esc(c.email)+'</td><td>'+esc(c.account)+'</td></tr>'}).join(''):'<tr><td class="mute">No contacts visible.</td></tr>';
+ $('newc').innerHTML=s.canCreateContact?'<div class="row"><input id="cn" placeholder="Name"><input id="ce" placeholder="Email"><input id="ca" placeholder="Account"><button onclick="addContact()">Add contact</button></div>':'';
+ $('perms').innerHTML=s.perms.map(function(p){function m(v){return v?'<span class="yes">Allowed</span>':'<span class="no">Blocked</span>'}return '<tr><td>'+esc(p.action)+'<br><small>'+esc(p.scope)+'</small></td><td>'+m(p.web)+'</td><td>'+m(p.mcp)+'</td></tr>'}).join('');
+ $('notes').innerHTML=s.notes?s.notes.map(function(n){return '<p>'+esc(n.body)+'</p>'}).join(''):'<div class="lock">Locked for '+esc(s.me.title)+'.</div>';
+ $('audit').innerHTML=s.audit.length?s.audit.map(function(a){var web=a.channel==='web_ui';
+  return '<tr><td><small>'+esc(a.ts)+'</small></td><td><span class="pill '+(web?'web':'agent')+'">'+(web?'WEB UI':'MCP AGENT for '+esc(a.user_id))+'</span></td><td>'+esc(a.detail)+'</td><td class="'+(a.allowed?'yes':'no')+'">'+(a.allowed?'<span class="pill st-ok">Allowed</span>':'<span class="pill st-bad">Denied</span>')+'</td></tr>'}).join(''):'<tr><td class="mute">No activity yet.</td></tr>';
+})}
+load();loadAccess();setInterval(function(){if(!document.activeElement||!/INPUT|SELECT/.test(document.activeElement.tagName))load()},4000);
+</script></body></html>

@@ -2,13 +2,7 @@
   "name": "crm-mcp-demo",
   "private": true,
   "type": "module",
-  "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test:e2e": "node test/e2e.mjs",
-    "test:ui": "python3 test/ui.py"
-  },
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "latest",
     "@modelcontextprotocol/sdk": "latest",
@@ -16,9 +10,5 @@
     "agents": "latest",
     "zod": "^4.0.0"
   },
-  "devDependencies": {
-    "@cloudflare/workers-types": "latest",
-    "typescript": "^7.0.2",
-    "wrangler": "latest"
-  }
+  "devDependencies": { "@cloudflare/workers-types": "latest", "wrangler": "latest" }
 }

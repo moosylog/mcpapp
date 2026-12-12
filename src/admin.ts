@@ -1,9 +1,8 @@
 import type { Env } from './crm';
-import { User, endSessions, getUser, hashPassword, verifyPassword } from './auth';
-import { ALL_ACTIONS, ALL_SCOPES, Actor, GROUPS, ROLES, SCOPE, SCOPE_LABEL } from './policy';
+import { BREAK_GLASS_ID, User, getUser, hashPassword } from './auth';
+import { ALL_ACTIONS, ALL_SCOPES, Actor, ROLES } from './policy';
 
-type Result = { ok: boolean; error?: string; [k: string]: unknown };
-const fail = (error: string): Result => ({ ok: false, error });
+type Result = { ok: boolean; error?: string };
 const grantsOf = async (env: Env, userId: string) =>
   (await env.OAUTH_PROVIDER.listUserGrants(userId)).items.map((g: any) => ({ id: g.id, userId, client: g.metadata?.client ?? g.clientId, scopes: g.scope, created: g.createdAt }));
 
@@ -12,90 +11,42 @@ export async function revokeAll(env: Env, userId: string) {
 }
 // Everyone sees their own connected agents; admins also get users, roles and all grants.
 export async function access(env: Env, a: Actor) {
-  const actions = ALL_ACTIONS.map((x) => ({ action: x, scope: SCOPE[x], label: SCOPE_LABEL[SCOPE[x]] }));
-  if (a.role !== 'admin') return { grants: await grantsOf(env, a.userId), actions, groups: GROUPS };
-  const db = env.CRM_DB;
-  const users = (await db.prepare('SELECT id,name,title,role,active,agent_enabled,locked_until FROM users ORDER BY name COLLATE NOCASE').all<User>()).results
-    .map(({ locked_until, ...u }) => ({ ...u, locked: locked_until > Date.now() }));
-  const roles = (await db.prepare('SELECT * FROM roles').all<any>()).results.map((r) => ({ role: r.role, perms: JSON.parse(r.perms), agent: JSON.parse(r.agent) }));
-  const owned: Record<string, Record<string, number>> = {};
-  for (const t of ['contacts', 'deals', 'tasks'])
-    for (const r of (await db.prepare(`SELECT owner_id id, COUNT(*) n FROM ${t} GROUP BY owner_id`).all<{ id: string; n: number }>()).results) (owned[r.id] ??= {})[t] = r.n;
+  if (a.role !== 'admin') return { grants: await grantsOf(env, a.userId) };
+  const users = (await env.CRM_DB.prepare('SELECT id,name,title,role,active,agent_enabled FROM users ORDER BY id').all<User>()).results
+    .map((u) => ({ ...u, fixed: u.id === BREAK_GLASS_ID }));
+  const roles = (await env.CRM_DB.prepare('SELECT * FROM roles').all<any>()).results.map((r) => ({ role: r.role, perms: JSON.parse(r.perms), agent: JSON.parse(r.agent) }));
   const grants = (await Promise.all(users.map((u) => grantsOf(env, u.id)))).flat();
-  return { grants, users: users.map((u) => ({ ...u, owned: owned[u.id] ?? {} })), roles, actions, groups: GROUPS };
+  return { grants, users, roles, actions: ALL_ACTIONS };
 }
 export async function revoke(env: Env, a: Actor, userId: string, grantId: string): Promise<Result> {
-  if (userId !== a.userId && a.role !== 'admin') return fail('admin only');
+  if (userId !== a.userId && a.role !== 'admin') return { ok: false, error: 'admin only' };
   await env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
   return { ok: true };
 }
-
 export async function saveUser(env: Env, a: Actor, b: any): Promise<Result> {
+  const fail = (error: string) => ({ ok: false, error });
   if (a.role !== 'admin') return fail('admin only');
   const id = String(b.id ?? '').trim().toLowerCase();
+  if (id === BREAK_GLASS_ID) return fail(`'${BREAK_GLASS_ID}' is the break-glass account: its password, role and status are fixed and cannot be changed`);
   if (!/^[a-z0-9_]{2,20}$/.test(id)) return fail('username must be 2 to 20 letters, digits or _');
   const old = await getUser(env, id);
   if (b.create && old) return fail('that username is taken');
-  if (!b.create && !old) return fail('user not found');
   const role = b.role ?? old?.role;
   if (!(ROLES as readonly string[]).includes(role)) return fail('unknown role');
   const active = Number(b.active ?? old?.active ?? 1);
   if (id === a.userId && (!active || role !== 'admin')) return fail('you cannot disable or demote yourself');
-  const name = String(b.name ?? old?.name ?? id).trim() || id, title = String(b.title ?? old?.title ?? '').trim();
-  if (name.length > 80 || title.length > 80) return fail('name and title can be at most 80 characters');
   if ((!old || b.password) && String(b.password ?? '').length < 8) return fail('password needs at least 8 characters');
   const pw = b.password ? await hashPassword(String(b.password)) : old!.pw;
   await env.CRM_DB.prepare(`INSERT INTO users (id,name,title,role,active,agent_enabled,pw) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET name=excluded.name,title=excluded.title,role=excluded.role,active=excluded.active,agent_enabled=excluded.agent_enabled,pw=excluded.pw,fails=0,locked_until=0`)
-    .bind(id, name, title, role, active, Number(b.agent_enabled ?? old?.agent_enabled ?? 1), pw).run();
-  // Disabling an account or changing its password ends its sessions and disconnects its agents.
-  if (old && (!active || b.password)) { await endSessions(env, id); await revokeAll(env, id); }
+    .bind(id, b.name || old?.name || id, b.title ?? old?.title ?? '', role, active, Number(b.agent_enabled ?? old?.agent_enabled ?? 1), pw).run();
+  if (!active || b.password) await revokeAll(env, id);
   return { ok: true };
 }
-
-// Removes a user and hands everything they own to someone else, so no record is left without an owner.
-export async function deleteUser(env: Env, a: Actor, b: any): Promise<Result> {
-  if (a.role !== 'admin') return fail('admin only');
-  const id = String(b.id ?? '').trim().toLowerCase();
-  if (id === a.userId) return fail('you cannot delete yourself');
-  if (!(await getUser(env, id))) return fail('user not found');
-  const to = String(b.reassignTo ?? a.userId).trim().toLowerCase();
-  const target = await getUser(env, to);
-  if (to === id || !target?.active) return fail('choose an active user to take over their records');
-  const db = env.CRM_DB;
-  await db.batch([
-    ...['contacts', 'deals', 'tasks'].map((t) => db.prepare(`UPDATE ${t} SET owner_id=? WHERE owner_id=?`).bind(to, id)),
-    db.prepare('UPDATE notes SET author_id=? WHERE author_id=?').bind(to, id),
-    db.prepare('DELETE FROM users WHERE id=?').bind(id),
-  ]);
-  await endSessions(env, id); await revokeAll(env, id);
-  return { ok: true };
-}
-
 export async function saveRole(env: Env, a: Actor, b: any): Promise<Result> {
-  if (a.role !== 'admin') return fail('admin only');
-  if (!(ROLES as readonly string[]).includes(String(b.role))) return fail('unknown role');
+  if (a.role !== 'admin') return { ok: false, error: 'admin only' };
   const perms = ALL_ACTIONS.filter((x) => b.perms?.includes(x));
   const agent = ALL_SCOPES.filter((x) => b.agent?.includes(x));
   await env.CRM_DB.prepare('UPDATE roles SET perms=?, agent=? WHERE role=?').bind(JSON.stringify(perms), JSON.stringify(agent), String(b.role)).run();
-  return { ok: true };
-}
-
-// Self-service: everyone can edit their own profile and change their own password.
-export async function saveProfile(env: Env, a: Actor, b: any): Promise<Result> {
-  const name = String(b.name ?? '').trim(), title = String(b.title ?? '').trim();
-  if (!name) return fail('name cannot be empty');
-  if (name.length > 80 || title.length > 80) return fail('name and title can be at most 80 characters');
-  await env.CRM_DB.prepare('UPDATE users SET name=?, title=? WHERE id=?').bind(name, title, a.userId).run();
-  return { ok: true };
-}
-export async function changePassword(env: Env, a: Actor, b: any, sid?: string): Promise<Result> {
-  const next = String(b.next ?? '');
-  if (next.length < 8) return fail('new password needs at least 8 characters');
-  if (next === String(b.current ?? '')) return fail('choose a password you have not used just now');
-  const u = await getUser(env, a.userId);
-  if (!(await verifyPassword(env, u ?? null, String(b.current ?? '')))) return fail('current password is wrong');
-  await env.CRM_DB.prepare('UPDATE users SET pw=?, fails=0, locked_until=0 WHERE id=?').bind(await hashPassword(next), a.userId).run();
-  await endSessions(env, a.userId, sid); await revokeAll(env, a.userId);
   return { ok: true };
 }
