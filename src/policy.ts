@@ -1,6 +1,10 @@
 // One policy evaluator for both channels (web_ui and mcp_agent).
 export type Role = 'admin' | 'sales_rep' | 'junior_rep' | 'auditor' | 'contractor';
-export type Action = 'deals:read' | 'deals:update' | 'deals:delete' | 'contacts:read' | 'contacts:create' | 'notes:read_confidential';
+export type Action =
+  | 'deals:read' | 'deals:create' | 'deals:update' | 'deals:delete'
+  | 'contacts:read' | 'contacts:create' | 'contacts:update' | 'contacts:delete'
+  | 'tasks:read' | 'tasks:create' | 'tasks:update' | 'tasks:delete'
+  | 'notes:read' | 'notes:create' | 'notes:delete' | 'notes:read_confidential';
 export interface Actor { userId: string; role: Role; channel: 'web_ui' | 'mcp_agent'; scopes: string[]; perms: Action[]; ceiling: string[] }
 
 export const ROLES = ['admin', 'sales_rep', 'junior_rep', 'auditor', 'contractor'] as const;
@@ -10,49 +14,71 @@ export const SEED_USERS: [string, string, string, Role][] = [
   ['diana', 'Diana', 'Finance Analyst', 'auditor'], ['evan', 'Evan', 'Contractor', 'contractor'],
 ];
 
-export const ALL_ACTIONS: Action[] = ['deals:read', 'deals:update', 'deals:delete', 'contacts:read', 'contacts:create', 'notes:read_confidential'];
+export const ALL_ACTIONS: Action[] = [
+  'contacts:read', 'contacts:create', 'contacts:update', 'contacts:delete',
+  'deals:read', 'deals:create', 'deals:update', 'deals:delete',
+  'tasks:read', 'tasks:create', 'tasks:update', 'tasks:delete',
+  'notes:read', 'notes:create', 'notes:delete', 'notes:read_confidential',
+];
+
+// Scopes keep their original names where they existed (deals.write = update a deal, contacts.create, ...).
+export const SCOPE: Record<Action, string> = {
+  'contacts:read': 'crm:contacts.read', 'contacts:create': 'crm:contacts.create', 'contacts:update': 'crm:contacts.write', 'contacts:delete': 'crm:contacts.delete',
+  'deals:read': 'crm:deals.read', 'deals:create': 'crm:deals.create', 'deals:update': 'crm:deals.write', 'deals:delete': 'crm:deals.delete',
+  'tasks:read': 'crm:tasks.read', 'tasks:create': 'crm:tasks.create', 'tasks:update': 'crm:tasks.write', 'tasks:delete': 'crm:tasks.delete',
+  'notes:read': 'crm:notes.read', 'notes:create': 'crm:notes.create', 'notes:delete': 'crm:notes.delete', 'notes:read_confidential': 'crm:confidential.read',
+};
+export const ALL_SCOPES = Object.values(SCOPE);
+export const ACTION_FOR_SCOPE: Record<string, Action> = Object.fromEntries(ALL_ACTIONS.map((x) => [SCOPE[x], x]));
+
+export const SCOPE_LABEL: Record<string, string> = {
+  'crm:contacts.read': 'View contacts', 'crm:contacts.create': 'Create contacts', 'crm:contacts.write': 'Edit contacts', 'crm:contacts.delete': 'Delete contacts',
+  'crm:deals.read': 'View deals', 'crm:deals.create': 'Create deals', 'crm:deals.write': 'Edit deals and change stages', 'crm:deals.delete': 'Delete deals',
+  'crm:tasks.read': 'View tasks', 'crm:tasks.create': 'Create tasks', 'crm:tasks.write': 'Edit and complete tasks', 'crm:tasks.delete': 'Delete tasks',
+  'crm:notes.read': 'Read notes', 'crm:notes.create': 'Add notes', 'crm:notes.delete': 'Delete notes', 'crm:confidential.read': 'Read confidential notes',
+};
+// Groups drive the consent screen and the admin permission matrix.
+export const GROUPS: { id: string; label: string; actions: Action[] }[] = [
+  { id: 'contacts', label: 'Contacts', actions: ['contacts:read', 'contacts:create', 'contacts:update', 'contacts:delete'] },
+  { id: 'deals', label: 'Deals', actions: ['deals:read', 'deals:create', 'deals:update', 'deals:delete'] },
+  { id: 'tasks', label: 'Tasks', actions: ['tasks:read', 'tasks:create', 'tasks:update', 'tasks:delete'] },
+  { id: 'notes', label: 'Notes', actions: ['notes:read', 'notes:create', 'notes:delete', 'notes:read_confidential'] },
+];
+// Scopes that start unticked on the consent screen: the agent only gets them if the person opts in.
+export const SENSITIVE_SCOPES = ALL_ACTIONS.filter((x) => x.endsWith(':delete') || x === 'notes:read_confidential').map((x) => SCOPE[x]);
 
 // What each role may do directly in the web app.
 export const ROLE_PERMS: Record<Role, Action[]> = {
   admin: ALL_ACTIONS,
-  sales_rep: ['deals:read', 'deals:update', 'contacts:read', 'contacts:create'],
-  junior_rep: ['deals:read', 'contacts:read', 'contacts:create'],
-  auditor: ['deals:read', 'contacts:read', 'notes:read_confidential'],
+  sales_rep: ['contacts:read', 'contacts:create', 'contacts:update', 'contacts:delete', 'deals:read', 'deals:create', 'deals:update', 'tasks:read', 'tasks:create', 'tasks:update', 'tasks:delete', 'notes:read', 'notes:create', 'notes:delete'],
+  junior_rep: ['contacts:read', 'contacts:create', 'contacts:update', 'deals:read', 'tasks:read', 'tasks:create', 'tasks:update', 'notes:read', 'notes:create'],
+  auditor: ['contacts:read', 'deals:read', 'tasks:read', 'notes:read', 'notes:read_confidential'],
   contractor: ['contacts:read'],
 };
 
-export const SCOPE: Record<Action, string> = {
-  'deals:read': 'crm:deals.read',
-  'deals:update': 'crm:deals.write',
-  'deals:delete': 'crm:deals.delete',
-  'contacts:read': 'crm:contacts.read',
-  'contacts:create': 'crm:contacts.create',
-  'notes:read_confidential': 'crm:confidential.read',
-};
-export const ALL_SCOPES = Object.values(SCOPE);
-
-// Default maximum scopes an agent may hold, per role.
+const s = (...a: Action[]) => a.map((x) => SCOPE[x]);
+// Default maximum scopes an agent may hold, per role. Deleting deals and reading confidential notes stay human-only by default.
 export const SEED_CEILING: Record<Role, string[]> = {
-  admin: ['crm:deals.read', 'crm:deals.write', 'crm:contacts.read', 'crm:contacts.create'],
-  sales_rep: ['crm:deals.read', 'crm:deals.write', 'crm:contacts.create'],
-  junior_rep: ['crm:contacts.read', 'crm:contacts.create'],
-  auditor: ['crm:deals.read'],
+  admin: s('contacts:read', 'contacts:create', 'contacts:update', 'contacts:delete', 'deals:read', 'deals:create', 'deals:update', 'tasks:read', 'tasks:create', 'tasks:update', 'tasks:delete', 'notes:read', 'notes:create'),
+  sales_rep: s('contacts:read', 'contacts:create', 'contacts:update', 'deals:read', 'deals:create', 'deals:update', 'tasks:read', 'tasks:create', 'tasks:update', 'notes:read', 'notes:create'),
+  junior_rep: s('contacts:read', 'contacts:create', 'contacts:update', 'tasks:read', 'tasks:create', 'tasks:update', 'notes:read', 'notes:create'),
+  auditor: s('deals:read'),
   contractor: [],
-};
-export const SCOPE_LABEL: Record<string, string> = {
-  'crm:deals.read': 'View deals', 'crm:deals.write': 'Change deal stages', 'crm:deals.delete': 'Delete deals',
-  'crm:contacts.read': 'View contacts', 'crm:contacts.create': 'Create contacts', 'crm:confidential.read': 'Read confidential notes',
 };
 
 export const maskEmail = (e: string) => (e || '').replace(/^(.)[^@]*/, '$1***');
+export const maskPhone = (p: string) => (p ? p.replace(/\d(?=(?:\D*\d){2})/g, '*') : p);
 
-export function decide(a: Actor, action: Action, res?: { owner_id?: string }): { allowed: boolean; reason?: string } {
+// Edits and deletes of existing rows: everyone except admins may only touch rows they own.
+const OWN_ROWS: Action[] = ['deals:update', 'deals:delete', 'contacts:update', 'contacts:delete', 'tasks:update', 'tasks:delete', 'notes:delete'];
+
+export function decide(a: Actor, action: Action, res?: { owner_id?: string | null }): { allowed: boolean; reason?: string } {
   const deny = (reason: string) => ({ allowed: false, reason });
   // 1. The user's own role always applies; an agent can never exceed its human.
   if (!a.perms.includes(action)) return deny(`role '${a.role}' lacks ${action}`);
-  // 2. Row-level rule.
-  if (action === 'deals:update' && a.role === 'sales_rep' && res?.owner_id !== a.userId)
-    return deny(`row-level rule: deal is owned by '${res?.owner_id}', not '${a.userId}'`);
+  // 2. Row-level rule (only evaluated when a concrete row is given).
+  if (res && OWN_ROWS.includes(action) && a.role !== 'admin' && res.owner_id !== a.userId)
+    return deny(`row-level rule: ${action.split(':')[0].replace(/s$/, '')} is owned by '${res.owner_id ?? 'nobody'}', not '${a.userId}'`);
   // 3. Agent channel: ceiling ∩ consent.
   if (a.channel === 'mcp_agent') {
     const scope = SCOPE[action];
