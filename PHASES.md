@@ -53,3 +53,9 @@ The token endpoint answers CORS. Scopes: `crm:deals.read crm:deals.write` for pi
 ## Testing
 `npx wrangler dev --local`, then on a fresh database `npm run test:e2e` (156 checks), `npm run test:agents` (34), `npm run test:agent-admin` (62) and `BASE=http://localhost:8787 npm run test:ui` (62 steps; needs Playwright). Use `localhost`, not `127.0.0.1`, or the consent step fails on a resource mismatch.
 Dependencies are pinned to "latest" with no lockfile, so a later install may behave differently.
+
+## Menu restructure (Dec 2026)
+- Top bar for everyone: Today, Pipeline, Contacts, Tasks. Admins also get Admin.
+- Admin has four sections (`#admin/users`, `#admin/connections`, `#admin/system`, `#admin/activity`): Users (with role permissions), Connected agents (every person's agents, with Disconnect), System agents, Activity. Old `#system` and `#activity` links open the matching section for admins.
+- Every user: **My agents** (profile menu, `#agents`: server URL, own connected agents, permission table) and **Activity** (Today, See all, `#activity`).
+- The links to the MCP test client are gone from the app. `/client` still exists as a separate page.

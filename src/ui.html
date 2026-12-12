@@ -179,8 +179,8 @@ dialog::backdrop{background:rgba(26,34,51,.45)}
       <button role="menuitem" data-act="edit-profile">Edit profile</button>
       <button role="menuitem" data-act="change-password">Change password</button>
       <hr>
+      <a role="menuitem" href="#agents">My agents</a>
       <button role="menuitem" data-act="copy-mcp">Copy MCP server URL</button>
-      <a role="menuitem" href="/client" target="_blank" rel="noopener">Open MCP test client</a>
       <hr>
       <button role="menuitem" data-act="reset" id="resetBtn" hidden>Reset demo data</button>
       <form method="post" action="/logout"><button role="menuitem">Sign out</button></form>
@@ -237,7 +237,7 @@ const fullTime = (ts) => parseTs(ts).toLocaleString();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /* ---------- state ---------- */
-let S = null, ACC = null, SYS = [], lastSig = '', view = 'home', rec = null, roleTab = 'sales_rep';
+let S = null, ACC = null, SYS = [], lastSig = '', view = 'home', sub = '', rec = null, roleTab = 'sales_rep';
 const F = { contacts: { q: '', status: '', owner: '', sort: 'name', dir: 1 }, pipeline: { q: '', owner: '', mode: 'board' }, tasks: { q: '', owner: 'me', showDone: false }, activity: { kind: 'all', agent: '' } };
 const perm = (a) => !!S.perms.find((p) => p.action === a)?.web;
 const team = (id) => S.team.find((t) => t.id === id)?.name || (String(id || '').startsWith('agent:') ? id.slice(6) : id) || 'Unknown'; // 'agent:x' is system agent x
@@ -249,11 +249,11 @@ async function api(path, body) {
   if (res.status === 401) { location.href = '/login'; return new Promise(() => {}); }
   return res.json().catch(() => ({ ok: false, error: 'The server sent an unexpected response. Try again.' }));
 }
-const sysFeed = () => view === 'activity' && F.activity.kind === 'system';
+const sysFeed = () => (view === 'activity' || (view === 'admin' && sub === 'activity')) && F.activity.kind === 'system';
 const sysAuditUrl = () => '/api/audit?channel=mcp_system&limit=200' + (F.activity.agent ? '&agent=' + encodeURIComponent(F.activity.agent) : '');
 async function refresh({ access = false, force = false } = {}) {
   const feed = sysFeed();
-  const [s, acc, au] = await Promise.all([api('/api/state'), access || feed || ['agents', 'admin', 'system'].includes(view) ? api('/api/access') : null, feed ? api(sysAuditUrl()) : null]);
+  const [s, acc, au] = await Promise.all([api('/api/state'), access || feed || ['agents', 'admin'].includes(view) ? api('/api/access') : null, feed ? api(sysAuditUrl()) : null]);
   if (acc) ACC = acc;
   if (au && au.ok) SYS = au.data;
   const sig = JSON.stringify(s) + (acc ? JSON.stringify(acc) : '') + (au ? JSON.stringify(au) : '');
@@ -333,19 +333,25 @@ function confirmBox({ title, body, confirm = 'Delete', danger = true }) {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [['home', 'Today', () => true], ['pipeline', 'Pipeline', () => perm('deals:read')], ['contacts', 'Contacts', () => perm('contacts:read')], ['tasks', 'Tasks', () => perm('tasks:read')], ['activity', 'Activity', () => true], ['agents', 'Agents', () => true], ['system', 'System agents', () => S.me.role === 'admin'], ['admin', 'Admin', () => S.me.role === 'admin']];
+const isAdmin = () => S.me.role === 'admin';
+// [id, label, allowed, shown in the top bar]. Activity and My agents are reached from Today and the profile menu.
+const NAV = [['home', 'Today', () => true, true], ['pipeline', 'Pipeline', () => perm('deals:read'), true], ['contacts', 'Contacts', () => perm('contacts:read'), true], ['tasks', 'Tasks', () => perm('tasks:read'), true], ['activity', 'Activity', () => true, false], ['agents', 'My agents', () => true, false], ['admin', 'Admin', () => isAdmin(), true]];
+const SUBS = [['users', 'Users'], ['connections', 'Connected agents'], ['system', 'System agents'], ['activity', 'Activity']];
 const allowedViews = () => NAV.filter((n) => n[2]()).map((n) => n[0]);
 function route() {
   if (!S) return;
-  const [v, id] = location.hash.slice(1).split('/');
+  let [v, id] = location.hash.slice(1).split('/');
+  if (isAdmin() && (v === 'system' || v === 'activity')) { id = v; v = 'admin'; history.replaceState(null, '', '#admin/' + id); } // old links
+  setMenu(false);
   const ok = allowedViews();
   const next = ok.includes(v) ? v : ok.includes('home') && (S.deals.length || S.tasks.length || !perm('contacts:read')) ? 'home' : ok.includes('contacts') ? 'contacts' : 'home';
-  const changed = next !== view || !$('#bar').dataset.v;
-  view = next;
-  if (changed) { $('#bar').dataset.v = view; window.scrollTo(0, 0); }
+  const nextSub = next === 'admin' ? (SUBS.some(([k]) => k === id) ? id : 'users') : '', key = next + '/' + nextSub;
+  const changed = key !== $('#bar').dataset.v;
+  view = next; sub = nextSub;
+  if (changed) { $('#bar').dataset.v = key; window.scrollTo(0, 0); }
   const type = view === 'pipeline' ? 'deals' : view === 'contacts' ? 'contacts' : null;
   rec = type && Number(id) ? { type, id: Number(id) } : null;
-  if (view === 'agents' || view === 'admin' || view === 'system' || sysFeed()) refresh({ access: true, force: true });
+  if (view === 'agents' || view === 'admin' || sysFeed()) refresh({ access: true, force: true });
   render(changed);
 }
 const go = (hash) => { if (location.hash === '#' + hash) route(); else location.hash = hash; };
@@ -631,11 +637,11 @@ VIEWS.tasks = {
   },
 };
 
-VIEWS.activity = {
-  bar: () => h`${pageHead('Activity', S.me.role === 'admin' ? 'Everything people and their agents did, including refused requests.' : 'What you and your agent did, including refused requests.')}
-    <div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['web', 'You'], ['agent', S.me.role === 'admin' ? 'User agents' : 'Agents'], ...(S.me.role === 'admin' ? [['system', 'System agents']] : []), ['denied', 'Denied']].map(([k, l]) => h`<button data-act="act-filter" data-kind="${k}" aria-pressed="${F.activity.kind === k}">${l}</button>`)}</div>
+const actToolbar = () => h`<div class="toolbar"><div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['web', 'You'], ['agent', S.me.role === 'admin' ? 'User agents' : 'Agents'], ...(S.me.role === 'admin' ? [['system', 'System agents']] : []), ['denied', 'Denied']].map(([k, l]) => h`<button data-act="act-filter" data-kind="${k}" aria-pressed="${F.activity.kind === k}">${l}</button>`)}</div>
     ${F.activity.kind === 'system' ? sel('actAgent', 'act-agent', [['', 'All system agents'], ...(ACC?.agents || []).map((g) => [g.id, g.name])], F.activity.agent, 'Filter by system agent') : ''}
-    <span class="grow"></span><div class="legend"><span>${human} Done in the app</span><span>${agent} Done by an agent</span>${S.me.role === 'admin' ? h`<span>${system} Done by a system agent</span>` : ''}</div></div>`,
+    <span class="grow"></span><div class="legend"><span>${human} Done in the app</span><span>${agent} Done by an agent</span>${S.me.role === 'admin' ? h`<span>${system} Done by a system agent</span>` : ''}</div></div>`;
+VIEWS.activity = {
+  bar: () => h`${pageHead('Activity', 'What you and your agents did, including refused requests.')}${actToolbar()}`,
   body: () => {
     const k = F.activity.kind, l = k === 'system' ? SYS : S.audit.filter((a) => k === 'all' || (k === 'web' && a.channel === 'web_ui') || (k === 'agent' && a.channel === 'mcp_agent') || (k === 'denied' && !a.allowed));
     return h`<div class="panel">${l.length ? h`<div class="feed">${l.map(auditLine)}</div>` : empty('No activity to show', 'Actions taken in the app or by an agent will be listed here.')}</div>`;
@@ -643,15 +649,15 @@ VIEWS.activity = {
 };
 
 VIEWS.agents = {
-  bar: () => pageHead('Agents', 'Connect an AI assistant that works inside your permissions.'),
+  bar: () => pageHead('My agents', 'Connect an AI assistant that works inside your permissions.', h`<button class="btn" data-act="goto" data-to="activity">View activity</button>`),
   body: () => {
     const url = location.origin + '/mcp';
     const connect = h`<section class="panel"><header><h2>Connect an agent</h2></header><div class="pad stack" style="gap:12px">
       <p style="margin:0">Add this server URL to any MCP client, such as Claude, Cursor or the MCP Inspector. You will sign in and choose what the agent may do.</p>
-      <div class="url-row"><span class="code">${url}</span><button class="btn" data-act="copy-mcp">Copy URL</button><a class="btn" href="/client" target="_blank" rel="noopener">Open test client</a></div></div></section>`;
+      <div class="url-row"><span class="code">${url}</span><button class="btn" data-act="copy-mcp">Copy URL</button></div></div></section>`;
     if (!ACC) return h`${connect}<p class="mute">Loading…</p>`;
-    const grants = ACC.grants || [], admin = S.me.role === 'admin';
-    const gl = h`<section class="panel"><header><h2>Connected agents</h2></header>${grants.length ? h`<div class="list">${grants.map((g, i) => h`<div><span>${agent}</span><div class="grow"><span class="t">${g.client}</span><small>${admin ? team(g.userId) + ' · ' : ''}${plural(g.scopes.length, 'permission')}${g.created ? ' · connected ' + ago(new Date(g.created * 1000).toISOString()) : ''}</small></div><button class="btn sm danger" data-act="revoke" data-i="${i}">Disconnect</button></div>`)}</div>` : empty('No agents connected', 'Agents you approve will be listed here so you can disconnect them at any time.')}</section>`;
+    const grants = (ACC.grants || []).map((g, i) => [g, i]).filter(([g]) => g.userId === S.me.id);
+    const gl = h`<section class="panel"><header><h2>Connected agents</h2></header>${grants.length ? h`<div class="list">${grants.map(([g, i]) => h`<div><span>${agent}</span><div class="grow"><span class="t">${g.client}</span><small>${plural(g.scopes.length, 'permission')}${g.created ? ' · connected ' + ago(new Date(g.created * 1000).toISOString()) : ''}</small></div><button class="btn sm danger" data-act="revoke" data-i="${i}">Disconnect</button></div>`)}</div>` : empty('No agents connected', 'Agents you approve will be listed here so you can disconnect them at any time.')}</section>`;
     const matrix = h`<section class="panel"><header><h2>What you and your agent can do</h2></header><div class="tw"><table class="roles-t"><thead><tr><th>Action</th><th>${human} You, in the app</th><th>${agent} An agent for you</th></tr></thead><tbody>
       ${S.groups.map((g) => h`<tr class="gh"><td colspan="3">${g.label}</td></tr>${g.actions.map((a) => { const p = S.perms.find((x) => x.action === a); return h`<tr><td>${p.label}</td><td>${p.web ? h`<span class="pill ok">Allowed</span>` : h`<span class="pill">Not allowed</span>`}</td><td>${p.mcp ? h`<span class="pill agent">Can be granted</span>` : h`<span class="pill">Blocked by policy</span>`}</td></tr>`; })}`)}</tbody></table></div>
       <div class="pad mute">An agent can never do more than you can. You choose what to grant when you connect, and an administrator sets the ceiling. Edits and deletes are limited to records you own${S.me.role === 'admin' ? '' : ', unless you are an admin'}.</div></section>`;
@@ -680,7 +686,7 @@ function userForm(u) {
     },
   });
 }
-VIEWS.admin = {
+const USERS_VIEW = {
   bar: () => pageHead('Admin', 'People, roles and what agents may hold.', h`<button class="btn primary" data-act="add-user">${ico('plus')} Add user</button>`),
   body: () => {
     if (!ACC || !ACC.users) return h`<p class="mute">Loading…</p>`;
@@ -724,9 +730,24 @@ VIEWS.system = {
           <button class="btn sm ${g.active ? 'danger' : ''}" data-act="agent-toggle" data-id="${g.id}">${g.active ? 'Disable' : 'Enable'}</button><button class="btn sm" data-act="agent-activity" data-id="${g.id}">Activity</button></div></td></tr>`;
     };
     const table = h`<section class="panel"><header><h2>Agents</h2></header>${ACC.agents.length ? h`<div class="tw"><table class="sa"><thead><tr><th>Agent</th><th>Owner</th><th>Role and permissions</th><th>Data scope</th><th>Status</th><th>Secrets</th><th></th></tr></thead><tbody>${ACC.agents.map(row)}</tbody></table></div>` : empty('No system agents yet', 'Create one to give a service its own identity.')}</section>`;
-    return h`<div class="stack">${how}${table}<p class="mute" style="margin:0">Looking for agents that act for a person? They connect with the person's own sign-in and are listed on the Agents tab.</p></div>`;
+    return h`<div class="stack">${how}${table}<p class="mute" style="margin:0">Looking for agents that act for a person? They connect with the person's own sign-in and are listed under Connected agents.</p></div>`;
   },
 };
+
+const subNav = () => h`<div class="toolbar"><div class="seg" role="group" aria-label="Admin sections">${SUBS.map(([k, l]) => h`<button data-act="admin-sub" data-sub="${k}" aria-pressed="${sub === k}">${l}</button>`)}</div></div>`;
+const grantsTable = () => {
+  const gs = ACC.grants || [];
+  return h`<section class="panel"><header><h2>Connected agents</h2></header>${gs.length ? h`<div class="tw"><table><thead><tr><th>Agent</th><th>Connected by</th><th>Permissions</th><th>Connected</th><th></th></tr></thead><tbody>${gs.map((g, i) => h`<tr><td><div class="cell-main">${agent}<div><b>${g.client}</b></div></div></td><td>${team(g.userId)}</td><td>${plural(g.scopes.length, 'permission')}</td><td class="mute nowrap">${g.created ? ago(new Date(g.created * 1000).toISOString()) : ''}</td><td class="right nowrap"><button class="btn sm danger" data-act="revoke" data-i="${i}">Disconnect</button></td></tr>`)}</tbody></table></div>` : empty('No agents connected', 'When someone connects an AI assistant to their account, it is listed here.')}</section>`;
+};
+VIEWS.admin = {
+  bar: () => h`${pageHead('Admin', 'People, agents and activity across the workspace.', sub === 'users' ? h`<button class="btn primary" data-act="add-user">${ico('plus')} Add user</button>` : sub === 'system' ? h`<button class="btn primary" data-act="new-agent">${ico('plus')} New system agent</button>` : '')}${subNav()}${sub === 'activity' ? actToolbar() : ''}`,
+  body: () => {
+    if (sub === 'activity') return VIEWS.activity.body();
+    if (!ACC || !ACC.users) return h`<p class="mute">Loading…</p>`;
+    return sub === 'connections' ? grantsTable() : sub === 'system' ? VIEWS.system.body() : USERS_VIEW.body();
+  },
+};
+ACT['admin-sub'] = (el) => go('admin/' + el.dataset.sub);
 
 // The secret is shown once. It is removed from the page as soon as this dialog closes.
 function showSecret(s, name) {
@@ -791,7 +812,7 @@ function secretsDialog(g) {
 /* ---------- render ---------- */
 function render(barToo = false) {
   if (!S) return;
-  put($('#tabs'), NAV.filter((n) => n[2]()).map(([id, label]) => h`<a class="tab" href="#${id}" ${id === view ? raw('aria-current="page"') : ''}>${label}</a>`));
+  put($('#tabs'), NAV.filter((n) => n[2]() && n[3]).map(([id, label]) => h`<a class="tab" href="#${id}" ${id === view ? raw('aria-current="page"') : ''}>${label}</a>`));
   $('#av').textContent = ini(S.me.name);
   put($('#who'), h`${S.me.name}<small>${roleLabel(S.me.role)}</small>`);
   $('#resetBtn').hidden = S.me.role !== 'admin';
@@ -854,8 +875,8 @@ ACT.sort = (el) => { const f = F.contacts, k = el.dataset.key; f.dir = f.sort ==
 ACT['pipe-mode'] = (el) => { F.pipeline.mode = el.dataset.mode; put($('#bar'), VIEWS.pipeline.bar()); bodyOnly(); };
 ACT['act-filter'] = (el) => {
   F.activity.kind = el.dataset.kind; if (F.activity.kind !== 'system') F.activity.agent = '';
-  put($('#bar'), VIEWS.activity.bar());
-  if (F.activity.kind === 'system') { SYS = []; refresh({ access: true, force: true }).then(() => put($('#bar'), VIEWS.activity.bar())); } else bodyOnly();
+  put($('#bar'), VIEWS[view].bar());
+  if (F.activity.kind === 'system') { SYS = []; refresh({ access: true, force: true }).then(() => put($('#bar'), VIEWS[view].bar())); } else bodyOnly();
 };
 CHG['act-agent'] = (el) => { F.activity.agent = el.value; refresh({ force: true }); };
 for (const k of ['contacts', 'pipeline', 'tasks']) INP['search-' + k] = (el) => { F[k].q = el.value; bodyOnly(); };
@@ -957,7 +978,7 @@ ACT['agent-toggle'] = async (el) => {
   if (g.active && !(await confirmBox({ title: `Disable ${g.name}?`, body: 'It can no longer sign in, and tokens it already holds stop working on its next call. You can enable it again later.', confirm: 'Disable agent' }))) return;
   await mutate('/api/admin/agent', { id: g.id, active: !g.active }, g.active ? 'Agent disabled' : 'Agent enabled', { access: true });
 };
-ACT['agent-activity'] = (el) => { F.activity.kind = 'system'; F.activity.agent = el.dataset.id; go('activity'); };
+ACT['agent-activity'] = (el) => { F.activity.kind = 'system'; F.activity.agent = el.dataset.id; go('admin/activity'); };
 ACT['copy-text'] = async (el) => {
   try { await navigator.clipboard.writeText(el.dataset.text); const t = el.textContent; el.textContent = 'Copied'; setTimeout(() => { el.textContent = t; }, 1500); }
   catch { toast('Copy did not work. Select the text and copy it by hand.', true); }

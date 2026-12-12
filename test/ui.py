@@ -177,11 +177,11 @@ with sync_playwright() as p:
     step('delete a task', delete_task)
 
     print('\nActivity and agents')
-    page.click('a.tab[href="#activity"]'); page.wait_for_selector('.feed')
+    page.goto(BASE + '/#admin/activity'); page.wait_for_selector('.feed')
     shot('07-activity')
     step('activity lists actions with the human marker', lambda: (expect(page.locator('.feed .mk.h').first).to_be_visible(), expect(page.locator('.legend')).to_contain_text('by an agent')))
     step('filter to denied shows none yet', lambda: (page.click('[data-kind=denied]'), expect(page.locator('.empty')).to_be_visible(), page.click('[data-kind=all]')))
-    page.click('a.tab[href="#agents"]'); page.wait_for_selector('.roles-t')
+    page.goto(BASE + '/#agents'); page.wait_for_selector('.roles-t')
     shot('08-agents')
     step('agents page shows the server URL and the permission table', lambda: (expect(page.locator('.url-row .code')).to_contain_text('/mcp'), expect(page.locator('.roles-t tbody tr')).to_have_count(20)))
 
@@ -220,7 +220,7 @@ with sync_playwright() as p:
     def mcp(tok, name, args):
         r = ctx.request.post(BASE + '/mcp', data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}), headers={'authorization': 'Bearer ' + tok, 'content-type': 'application/json', 'accept': 'application/json, text/event-stream'})
         t = r.text(); line = next((l for l in t.split('\n') if l.startswith('data:')), None); return json.loads(line[5:] if line else t)
-    page.click('a.tab[href="#system"]'); page.wait_for_selector('table.sa tbody tr')
+    page.goto(BASE + '/#admin/system'); page.wait_for_selector('table.sa tbody tr')
     shot('10b-system-agents')
     step('the tab lists the five demo agents with status, owner and data scope', lambda: (expect(page.locator('table.sa tbody tr')).to_have_count(5), expect(page.locator('tr[data-agent=pipeline-bot]')).to_contain_text('Acme Corp, Globex, Initech'), expect(page.locator('tr[data-agent=pipeline-bot]')).to_contain_text('Bob'), expect(page.locator('tr[data-agent=disabled-bot]')).to_contain_text('Disabled'), expect(page.locator('tr[data-agent=expired-bot]')).to_contain_text('Expired'), expect(page.locator('tr[data-agent=report-agent]')).to_contain_text('No secret yet')))
     step('the token and MCP URLs are shown', lambda: (expect(page.locator('.url-row .code').nth(0)).to_contain_text('/token'), expect(page.locator('.url-row .code').nth(1)).to_contain_text('/mcp')))

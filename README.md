@@ -93,7 +93,7 @@ Deploy as usual. On the first request the schema is upgraded in place, and nothi
 - roles gain the default permissions for the new actions; changes an admin already made are kept
 - users, passwords and sample data are untouched
 
-Agents that were connected before the upgrade keep their old scopes. To use the new tools they need to disconnect (Agents tab) and connect again.
+Agents that were connected before the upgrade keep their old scopes. To use the new tools they need to disconnect (My agents, in the profile menu) and connect again.
 
 ## Built-in MCP client
 
@@ -105,7 +105,7 @@ Open `/client`, click **Sign in**, approve scopes, and call any tool from a form
 2. `update_deal_stage` works on deal 2 and is refused on deal 4 (row-level rule).
 3. `delete_contact` is refused for Bob's agent but works for his own contact in the web app.
 4. As `alice`, open Admin → Role permissions → `sales_rep` and untick the agent ceiling for *Edit deals*. Bob's connected agent is refused on its next call.
-5. Disconnect Bob's agent on the Agents tab; the client has to authorize again.
+5. Disconnect Bob's agent under Admin, Connected agents; the client has to authorize again.
 6. Try to connect as `evan`: agents are blocked.
 
 ### System agents
@@ -125,7 +125,7 @@ npx wrangler dev --local          # in one terminal
 npm run typecheck
 npm run test:e2e                  # REST API, permissions, accounts, OAuth and every MCP tool
 npm run test:agents               # system agents: token endpoint, scopes, data scope, audit
-npm run test:agent-admin          # the admin APIs behind the System agents tab
+npm run test:agent-admin          # the admin APIs behind Admin, System agents
 npm run test:ui                   # real browser (needs: pip install playwright && playwright install chromium)
 ```
 
@@ -163,13 +163,13 @@ A system agent signs in as itself with the OAuth client credentials grant (`clie
 | `report-agent` | auditor | deals read (masked emails) | none |
 | `disabled-bot`, `expired-bot` | auditor | for failure demos | none |
 
-Agents have no secret until an admin creates one. Admins manage them on the **System agents** tab:
+Agents have no secret until an admin creates one. Admins manage them under **Admin, System agents**:
 
 - **New system agent**: client ID (unique, cannot be changed), display name, owner (a CRM user), purpose, role, permissions, data scope (accounts and stages) and an optional expiry date. The permissions offered are limited to what the chosen role may delegate, and delete and confidential-notes permissions are never offered. Creating an agent also creates its first secret.
 - **Secrets**: the secret is shown once, with a copy button and a ready-made `curl` line, and is removed from the page when the dialog closes. Only a SHA-256 hash is stored. *Generate new secret* replaces the old ones at once, or keeps the previous one working while you switch over (tick the box), and each secret can be revoked on its own.
 - **Edit**: role, permissions, data scope, owner, purpose and expiry apply on the agent's next call, even with a token it already holds. A token keeps the scopes it was issued with, so widening an agent's permissions needs a new token.
 - **Disable / Enable**: a disabled agent cannot sign in and its live tokens stop working.
-- **Activity**: opens the audit trail filtered to that agent. The Activity tab also filters by channel (you, user agents, system agents, denied). Records last changed by a system agent are marked with an orange square and say so in the panel.
+- **Activity**: opens the audit trail filtered to that agent. Admin, Activity also filters by channel (you, user agents, system agents, denied). Records last changed by a system agent are marked with an orange square and say so in the panel.
 - The list shows status (active, disabled, expired, no secret yet, secret expired), owner, effective permissions, data scope and when the agent last got a token.
 
 The same actions are available as JSON for scripts (admin session cookie, same-origin `POST`):
